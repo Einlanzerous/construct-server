@@ -86,6 +86,9 @@ versions strips the `v`: signet reports bare since SGNT-38 and the ledger compar
 with strict equality. `deploy-signet.yml` carries the path trigger, so `deploy.yml`
 never fires on it. **A signet release no longer deploys itself** — `signet-released`
 announces that a version is available and nothing more.
+**Satlink is pinned to a full version** (`0.11.0`), and `promote.yml` refuses anything
+shorter for it (SERV-388). Promote it like any other service; a release that also needs
+a new variable or compose change is still a pull request carrying both.
 **Third-party images are pinned by digest** (SERV-105), in the form `repo:tag@sha256:…`
 inline in `docker-compose.yml` — the tag is provenance, the digest is the pin. Before it,
 `docker compose pull` moved every floating tag, and the first real rollback recreated
