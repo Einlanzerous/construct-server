@@ -353,7 +353,7 @@ with it:
 
 | Piece | What it is |
 |---|---|
-| `traefik-dev` | One entrypoint, `internal`, bound to **one address** on `construct_dev_edge_net`. No `public` entrypoint, no ACME, no CrowdSec, no dashboard |
+| `traefik-dev` | One entrypoint serving traffic, `internal`, bound to **one address** on `construct_dev_edge_net`, plus a loopback-only `ping` entrypoint for the healthcheck. No `public` entrypoint, no ACME, no CrowdSec, no dashboard |
 | `cf-access-guard-dev` | The same source as prod's guard, built again for this project. Its own `CF_ACCESS_AUD_MAP` |
 | `cloudflared-dev` | A **second** tunnel, not a second connector on prod's |
 | `construct_dev_edge_net` | `172.31.241.0/24`, compose-managed. Only those two containers are on it |

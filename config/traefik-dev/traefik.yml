@@ -10,7 +10,7 @@
 # It mirrors the prod edge ONE TIER DOWN and drops everything prod has that dev
 # has no business holding:
 #
-#   * ONE entrypoint, `internal`, bound to a SINGLE address on
+#   * ONE entrypoint that serves traffic, `internal`, bound to a SINGLE address on
 #     construct_dev_edge_net, which only cloudflared-dev shares. `:9080` means
 #     "every interface", and on a shared Docker network that means every
 #     neighbour — the bug SERV-107 fixed in prod, not re-introduced here.
@@ -25,6 +25,7 @@
 #     have, and it would need a LAPI key for the prod crowdsec on construct_net.
 #   * NO api/dashboard and no `traefik` entrypoint. Prod's routes nothing and is
 #     never published; here it would be one more listener for no gain.
+#     (The loopback-only `ping` entrypoint below exists for the healthcheck.)
 #
 # What it keeps is the part that matters: every router validates the Cloudflare
 # Access JWT at the origin, against the AUD registered for that exact host
@@ -58,7 +59,8 @@ accessLog:
         X-Access-Subject: keep
 
 entryPoints:
-  # The ONLY entrypoint. cloudflared-dev dials this at http://traefik-dev:9080.
+  # The only entrypoint other containers can reach. cloudflared-dev dials it at
+  # http://traefik-dev:9080.
   #
   # Plain HTTP on purpose, same as prod: the leg from cloudflared to Traefik runs
   # inside a Docker network behind an already-encrypted tunnel, and Cloudflare
@@ -79,6 +81,17 @@ entryPoints:
     http:
       middlewares:
         - strip-identity-headers@file
+
+  # For the compose healthcheck alone (SATL-131). Loopback, so nothing outside this
+  # container's network namespace can connect. Every router names `internal`; one that
+  # named no entrypoint would be attached here too.
+  ping:
+    address: "127.0.0.1:8082"
+
+# Without `entryPoint` Traefik would serve /ping on a `traefik` entrypoint it creates on
+# :8080, every interface.
+ping:
+  entryPoint: ping
 
 providers:
   file:
