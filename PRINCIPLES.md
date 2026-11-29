@@ -152,7 +152,7 @@ the retrofit is uniformly more expensive than the original would have been.
 
 ### If the service has an HTTP surface
 
-Ship `GET /healthz` returning JSON with two fields, on day one:
+Ship `GET /healthz` returning JSON with `status`, `version` and `sha`, on day one:
 
 ```json
 { "status": "ok", "version": "1.10.0", "sha": "08679beff57e82e4749793b73bd7337bfeb796e8" }
@@ -180,6 +180,37 @@ Ship `GET /healthz` returning JSON with two fields, on day one:
   service is an SPA with a catch-all route, register the health route ahead of
   it and confirm with an actual request; a 200 is not enough, the body has to be
   the payload.
+
+### Two optional fields
+
+A service may also report when it started and how far its schema has migrated.
+
+```json
+{
+  "status": "ok",
+  "version": "1.10.0",
+  "sha": "08679beff57e82e4749793b73bd7337bfeb796e8",
+  "started_at": "2026-11-28T16:50:32Z",
+  "migrations": { "applied": 4, "latest": "0003_add_labels" }
+}
+```
+
+- **`started_at` is an RFC 3339 UTC string: when this process started.** Not
+  when the image was built or the container created. It appears on the 200 and
+  the 503 body.
+- **`migrations` is `{ "applied": <integer>, "latest": "<id>" }`.** `latest` is
+  the migration tool's own id for the newest applied migration, and `null` when
+  `applied` is 0.
+- **Read `migrations` once, at boot, after migrating, and hold it in memory**, so
+  a 503 caused by a dead database still carries it.
+- **Absent, `null` and 0 are three different claims.** A service with no
+  migrations omits the field. A service that has them and could not read them
+  reports `null`. `applied` is 0 only when zero were actually read.
+- **Neither field changes how `version` is compared** in the delivery ledger.
+
+Both are optional. An existing service adopts them when it is next changed, and
+one without them still conforms. The rules for `status`, `version` and `sha`
+are unchanged.
 
 ### Never guess a version
 
