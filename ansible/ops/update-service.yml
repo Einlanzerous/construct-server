@@ -2,8 +2,6 @@
 # Usage:
 #   ansible-playbook ansible/ops/update-service.yml -e service_name=open-webui
 #
-# Semaphore: Create a task template with survey variable "service_name"
-#
 # Pulls the latest image and recreates the container only if the image changed.
 # If already up to date, succeeds with no changes.
 
