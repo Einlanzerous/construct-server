@@ -24,3 +24,5 @@ exclude_paths:
   - ansible/secrets.sops.yml
   - docker-compose.yml
   - aperture/
+  # GitHub workflow template synced with drogue's live copy (SERV-370); the bare `on:` key must stay unquoted
+  - tools/architecture-maps/drogue/architecture-maps.yml
