@@ -2250,6 +2250,16 @@ services:
       # "no uploads", which Catenary supports.
       - CATENARY_MEDIA_DIR=${CATENARY_MEDIA_URL_KEYS:+/data/media}
       - CATENARY_MEDIA_URL_KEYS=${CATENARY_MEDIA_URL_KEYS}
+      # Link previews (CANT-308): POST /link-previews fetches the page behind a URL a member
+      # is composing. SERV-338's plan rev 1 ruled no network-level egress layer, so the
+      # in-process connect-time address guard is the only one (catenary/deploy/README.md
+      # § Link previews). Catenary refuses to boot with previews on and no
+      # CATENARY_MEDIA_DIR, so this is derived from the same KEYS presence as DIR above: a
+      # vault miss turns previews off with uploads instead of crash-looping chat. Every
+      # CATENARY_LINKPREVIEW_* bound stays at Catenary's defaults. Rollback is removing this
+      # line: the route becomes the router's own 404, which both clients read as
+      # "previews unavailable".
+      - CATENARY_LINK_PREVIEWS=${CATENARY_MEDIA_URL_KEYS:+true}
       # Go's soft heap limit, set to about 80% of mem_limit below. Go does not derive it
       # from the cgroup, so without it the GC does not speed up as the ceiling nears and
       # the kernel kills the process instead. SERV-338 Ruling 2.
