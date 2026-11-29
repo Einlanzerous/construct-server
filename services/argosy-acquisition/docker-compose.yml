@@ -1,0 +1,252 @@
+# =============================================================================
+# Argosy — Media Acquisition Stack
+# =============================================================================
+# Self-contained Servarr acquisition stack, deliberately kept OUT of the main
+# construct docker-compose.yml so it can be spun up/down on demand:
+#
+#   cd services/argosy-acquisition
+#   docker compose up -d      # bring the stack online
+#   docker compose down       # tear it back down (won't auto-start on boot)
+#
+# Intended for legitimately-owned media that has no DRM-free source. Media is
+# served by the existing `argosy` streaming container, which reads the same
+# /data/media library these apps populate.
+#
+# NOTE ON PORTS: host 8080 is already in use on this box, so SABnzbd is remapped
+# to a free host port below (8085). Container-internal ports are unchanged.
+#
+# Only this file is tracked. The README it refers to, .env and bindery-config/ stay
+# local (see the root .gitignore). No workflow deploys this project: a change reaches
+# the box when the checkout is updated and `docker compose up -d` is run here.
+#
+# HEALTHCHECKS (SATL-133): each asks only the local process, with no API key, so an
+# indexer, provider or network outage does not read as unhealthy. bindery has no block
+# because its image declares its own. To ask whether all of them pass, from the repo root:
+#   DEPLOY_ROOT="$PWD/services/argosy-acquisition" COMPOSE_FILE=docker-compose.yml \
+#     ./scripts/assert-healthy.sh
+# =============================================================================
+
+services:
+  # --- INDEXER MANAGEMENT -----------------------------------------------------
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - prowlarr_config:/config
+      # Unified data root (see "Hardlink strategy" in README). Prowlarr doesn't
+      # touch media but shares the mount for consistency across the stack.
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+    ports:
+      - "${PROWLARR_PORT:-9696}:9696"
+    networks:
+      - argosy_net
+    # /ping needs no API key and calls no indexer. It shows the web process is answering,
+    # not that any indexer or download client is reachable.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9696/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # --- TV ORCHESTRATION -------------------------------------------------------
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - sonarr_config:/config
+      # Unified mount #1 (NVMe /data): Sonarr sees /data/usenet (downloads) and
+      # /data/media/shows (library) as one tree -> instant hardlink imports.
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+      # Unified mount #2 (2TB SATA at /mnt/ssd_storage): a SECOND self-contained
+      # hardlink domain. Mounted at the identical path in Sonarr + SABnzbd so a
+      # download in /mnt/ssd_storage/usenet hardlinks into /mnt/ssd_storage/media.
+      # Per-drive download routing (SAB categories + tagged Sonarr clients) keeps
+      # each series' downloads on the same drive as its library. See README.
+      - /mnt/ssd_storage:/mnt/ssd_storage
+    ports:
+      - "${SONARR_PORT:-8989}:8989"
+    networks:
+      - argosy_net
+    depends_on:
+      - prowlarr
+      - sabnzbd
+    # The same probe as prowlarr's.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8989/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # --- MOVIE ORCHESTRATION ----------------------------------------------------
+  # Radarr is the movie analogue of Sonarr: same Prowlarr indexers, same SABnzbd
+  # downloader, same dual /data + /mnt/ssd_storage hardlink domains. Movies land
+  # in <root>/<Movie (Year)>/...; argosy's `mixed` libraries scan the media/movies
+  # subdir alongside shows. New movies go to the 2TB (root /mnt/ssd_storage/media/
+  # movies, SAB category movies-ssd) like the active-acquisition shows.
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - radarr_config:/config
+      # Same two unified hardlink domains as Sonarr/SABnzbd (identical paths).
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+      - /mnt/ssd_storage:/mnt/ssd_storage
+    ports:
+      - "${RADARR_PORT:-7878}:7878"
+    networks:
+      - argosy_net
+    depends_on:
+      - prowlarr
+      - sabnzbd
+    # The same probe as prowlarr's.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7878/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # --- USENET FETCHER --------------------------------------------------------
+  sabnzbd:
+    image: lscr.io/linuxserver/sabnzbd:latest
+    container_name: sabnzbd
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - sabnzbd_config:/config
+      # Same unified mounts as Sonarr. SAB writes completed downloads to
+      # /data/usenet (NVMe) or /mnt/ssd_storage/usenet (2TB) depending on the
+      # category, so each lands on the SAME filesystem as its target library
+      # (hardlink-able). Both drives mounted at identical paths in both containers.
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+      - /mnt/ssd_storage:/mnt/ssd_storage
+    ports:
+      - "${SABNZBD_PORT:-8085}:8080"
+    networks:
+      - argosy_net
+    # mode=version is answered without an API key and contacts no news server. It does not
+    # show that downloads work or that the queue is moving.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api?mode=version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # --- BOOK ORCHESTRATION -----------------------------------------------------
+  # Bindery is a maintained, drop-in replacement for Readarr (which was archived
+  # upstream in 2025; the linuxserver/readarr image is deprecated). It speaks
+  # author/edition/ISBN, queries Newznab/Torznab indexers (reuses Prowlarr) and
+  # downloads via SABnzbd — the book-world analogue of Sonarr. See README.
+  #
+  # NOTE: Bindery's own docs show separate /books + /downloads mounts; we DO NOT
+  # use those — that split would defeat hardlinking. Like Sonarr, Bindery gets
+  # the single unified /data mount; its library root (/data/media/books) and
+  # completed-downloads dir (/data/usenet/complete) are set via the BINDERY_*
+  # env below (not a UI field), so imports hardlink instantly. See README for
+  # the run-as-user / config-ownership fix (Bindery ignores PUID/PGID).
+  bindery:
+    image: ghcr.io/vavallee/bindery:latest
+    container_name: bindery
+    restart: unless-stopped
+    # Bindery is a distroless-nonroot image and IGNORES PUID/PGID — it runs as
+    # its built-in UID and a fresh named-volume /config lands root-owned, so the
+    # process can't open its SQLite DB (crash-loop). Run it explicitly as
+    # 1000:1000 (the host user) against a host-path /config it can write; that
+    # also keeps imported files hardlink-/host-readable.
+    user: "1000:1000"
+    environment:
+      - TZ=${TZ:-America/Chicago}
+      # Bindery takes its library + download paths from env (not a UI field).
+      # Point BOTH under the single /data mount so completed downloads hardlink
+      # into the library instead of copying. (Its defaults are /books +
+      # /downloads, which we deliberately don't use — see README.)
+      - BINDERY_LIBRARY_DIR=/data/media/books
+      - BINDERY_DOWNLOAD_DIR=/data/usenet/complete
+    volumes:
+      # Host-path config (chowned to 1000:1000) — not a named volume, per the
+      # ownership note above.
+      - ${ARR_BINDERY_CONFIG_HOST:-./bindery-config}:/config
+      # Single unified mount: Bindery sees /data/usenet (downloads) and
+      # /data/media/books (library) as one tree -> instant hardlink imports.
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+    ports:
+      - "${BINDERY_PORT:-8787}:8787"
+    networks:
+      - argosy_net
+    depends_on:
+      - prowlarr
+      - sabnzbd
+
+  # --- EBOOK CONVERSION -------------------------------------------------------
+  # Calibre, for format conversion (primarily MOBI -> EPUB so Lyceum can ingest
+  # it — Lyceum is EPUB-only). The linuxserver image bundles the full CLI
+  # toolchain, so conversions run headless via:
+  #   docker exec calibre ebook-convert \
+  #     "/data/media/books/<Author>/<Book>/<file>.mobi" \
+  #     "/data/media/books/<Author>/<Book>/<file>.epub"
+  # It also serves a browser GUI on the host port below for bulk/ad-hoc
+  # conversions. Shares the same /data mount as the rest of the stack so it reads
+  # and writes the library in place. NOTE: MOBI/EPUB both reflow, so this path is
+  # clean; it is NOT a fix for fixed-layout PDFs (see LYCM-55).
+  calibre:
+    image: lscr.io/linuxserver/calibre:latest
+    container_name: calibre
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - calibre_config:/config
+      # Same unified mounts as the rest of the stack — read/write the library and
+      # completed-downloads dirs in place (both drives, identical paths).
+      - ${ARR_DATA_DIR_HOST:-/data}:/data
+      - /mnt/ssd_storage:/mnt/ssd_storage
+    ports:
+      # Browser GUI. 8080 is Dozzle, 8085 is SAB, so default to 8086.
+      - "${CALIBRE_PORT:-8086}:8080"
+    networks:
+      - argosy_net
+    # The browser GUI's two halves: nginx serves the page on 8080, and the desktop streamer
+    # behind it listens on 8082. The second half only looks for the listening socket, because
+    # the streamer logs a traceback for every connection that is not a websocket. It does not
+    # show that the Calibre application is open or that ebook-convert works.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/ && ss -Hltn 'sport = :8082' | grep -q ."]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  prowlarr_config:
+  sonarr_config:
+  radarr_config:
+  sabnzbd_config:
+  calibre_config:
+
+networks:
+  argosy_net:
+    name: argosy_net
+    driver: bridge
