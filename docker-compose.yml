@@ -632,6 +632,12 @@ services:
     image: ghcr.io/einlanzerous/cook_book:${COOK_BOOK_TAG:-latest}
     container_name: cook_book
     restart: unless-stopped
+    # The port that serves /healthz, for Satlink's target derivation (SATL-128). A literal,
+    # because derivation reads this file as text and cannot resolve ${COOK_BOOK_PORT}: it must
+    # equal that value, as the cook_book URL in config/traefik/dynamic/routers.yml already
+    # must. The web listener, not the MCP one, whose /healthz says nothing about the database.
+    labels:
+      construct.healthz-port: "4001"
     # Loopback only (COOK-21). Commonplace is reached through Cloudflare Access and
     # Traefik's `internal` entrypoint, both of which check the Access assertion. A
     # LAN-wide host port was a second way in that checked nothing. Until COOK-23 the
@@ -1908,6 +1914,11 @@ services:
     image: ghcr.io/einlanzerous/interlock/worker:${INTERLOCK_TAG:-latest}
     container_name: interlock-worker
     restart: unless-stopped
+    # The port that serves /healthz, for Satlink's target derivation (SATL-128): the image's
+    # WORKER_HEALTH_PORT default, which this block does not override. That listener reports
+    # identity and boot completion only; the healthcheck below is the liveness check.
+    labels:
+      construct.healthz-port: "3001"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgres://interlock_user:${INTERLOCK_DB_PASSWORD}@postgres:5432/interlock?sslmode=disable
@@ -1923,10 +1934,10 @@ services:
     depends_on:
       - postgres
     healthcheck:
-      # The worker is headless — no HTTP server, so there is nothing to curl, and it
-      # had no healthcheck at all until SERV-102. That is how it sat dead for an hour
-      # on 2026-08-15 and was found by grepping a dependent's logs rather than by any
-      # signal the stack produced.
+      # The worker had no healthcheck at all until SERV-102. That is how it sat dead for
+      # an hour on 2026-08-15 and was found by grepping a dependent's logs rather than
+      # by any signal the stack produced. Its /healthz listener (ITLK-32, the label
+      # above) does not touch the database, so it is deliberately not what is probed.
       #
       # What this asserts is that the worker's OWN long-lived connection is still
       # writing, which is the thing that broke. pg-boss touches pgboss.version from its
@@ -2777,8 +2788,8 @@ services:
   # JSON-only HTTP surface: /healthz, /readyz, /status, /api/v1/digest. It talks
   # to the shared postgres, the estate ollama (one resident model, gemma4:31b, the
   # same GPU as everything else) and the public ATS job-board APIs outbound.
-  # Nothing on this box talks to it except the delivery reconciler's /healthz
-  # probe.
+  # On this box only /healthz probes talk to it: the delivery reconciler's, and
+  # Satlink's once its derivation reads the label below.
   #
   # NOT reachable from outside construct_net, by decision (SXT-1 api section): no
   # `ports:`, no Traefik router, no routers.yml entry, no CF_ACCESS_AUD_MAP line.
@@ -2800,6 +2811,10 @@ services:
     image: ghcr.io/einlanzerous/sextant:${SEXTANT_TAG:-latest}
     container_name: sextant
     restart: unless-stopped
+    # The port that serves /healthz, for Satlink's target derivation (SATL-128). Must equal
+    # SEXTANT_PORT below.
+    labels:
+      construct.healthz-port: "4015"
     environment:
       # 4015: the next free slot in the estate's 40xx block after trestle's 4014
       # (cf-access-guard holds 4020). `sextant healthcheck` reads the same variable,
