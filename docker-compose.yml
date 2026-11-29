@@ -380,11 +380,6 @@ services:
 
   # --- AUTOMATION (Semaphore UI) ---
   semaphore:
-    # WARNING: recreating this container destroys its database. SQLite writes to
-    # /var/lib/semaphore, which no volume covers (the one below is /etc/semaphore). Any
-    # change to this service's spec recreates it, so it has no healthcheck and no
-    # construct.unprobed label yet (SATL-132). Move the database to a volume first
-    # (SERV-392).
     image: semaphoreui/semaphore:v2.19.16@sha256:3707a971a57fdc5ac99a184bf83f2efb7d00cbeec8fb08a16a8028f77229e141   # v2.19.16 — pinned to the release tag, not `latest`: upstream re-pointed `latest` at a 2.18 backport three hours after cutting 2.19.16
     container_name: semaphore
     restart: unless-stopped
