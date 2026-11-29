@@ -234,13 +234,12 @@
          | regex_findall('(?m)^([A-Za-z_][A-Za-z0-9_]*)=') }}
   when: not deployed_env.stat.exists
 
-# One assert over a set, NOT a loop over 15 asserts. `quiet: true` does not do what
-# it looks like it does -- it suppresses the assertion detail, not the default
-# callback's per-item lines -- so a loop prints one line per key however it is
-# marked, and a loop skipped by `when` prints one SKIPPING line per key plus a
-# task-level one. Sixteen lines to say a check did not apply. This form prints one
-# line in every case, and names every missing key at once instead of stopping at
-# the first.
+# One assert over a set, NOT a loop with one assert per key. `quiet: true` does not
+# do what it looks like it does -- it suppresses the assertion detail, not the
+# default callback's per-item lines -- so a loop prints one line per key however it
+# is marked, and a loop skipped by `when` prints one SKIPPING line per key plus a
+# task-level one, all to say a check did not apply. This form prints one line in
+# every case, and names every missing key at once instead of stopping at the first.
 - name: Validate required .env keys are present
   vars:
     required_env_keys:
@@ -248,11 +247,6 @@
       - DD_API_KEY
       - DD_SITE
       - DD_TAGS
-      # Semaphore UI
-      - SEMAPHORE_ADMIN_PASSWORD
-      - SEMAPHORE_ADMIN_NAME
-      - SEMAPHORE_ADMIN_EMAIL
-      - SEMAPHORE_ADMIN
       # GitHub / GHCR
       - GITHUB_USER
       - GITHUB_PAT

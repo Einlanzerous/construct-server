@@ -149,10 +149,6 @@ DD_API_KEY
 DD_SITE
 # DD_TAGS is deliberately absent: Datadog treats an empty value as "no tags", so it
 # is the one key ansible's bootstrap check also lets be blank.
-SEMAPHORE_ADMIN
-SEMAPHORE_ADMIN_NAME
-SEMAPHORE_ADMIN_EMAIL
-SEMAPHORE_ADMIN_PASSWORD
 
 # --- satlink (read by the satlink container only) — SERV-295 / SATL-15 ---
 # Vault first (see the ORDER OF OPERATIONS above): until `signet sync` has run and

@@ -11,14 +11,6 @@ services:
     category: "Artificial Intelligence"
     size: s
 
-  # Automation
-  - name: "Semaphore UI"
-    type: http
-    url: "http://host.docker.internal:3002"
-    href: "http://imperial-construct:3002"
-    category: "Automation"
-    size: s
-
   # Applications
   - name: "cook_book"
     type: docker

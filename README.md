@@ -70,7 +70,7 @@ Items that have shipped live in the [Current Stack](#-current-stack) above. This
 -   [ ] **[Strapi](https://strapi.io)**: Headless CMS for the urbanist blog.
 -   [ ] **[Betterstack](https://betterstack.com)**: Uptime monitoring and incident alerting.
 -   [ ] **[Kourier](https://github.com/Kourier/Kourier)**: Self-hosted modern email client.
--   [ ] **[Rundeck](https://www.rundeck.com)**: Enterprise job scheduler (potential Semaphore replacement if needed).
+-   [ ] **[Rundeck](https://www.rundeck.com)**: Enterprise job scheduler.
 -   [ ] **Authentik**: Self-hosted identity as the single source of truth, replacing Cloudflare Access's built-in email-OTP IdP. Authored and gated behind the `identity` compose profile — not started by a plain `docker compose up -d`. See [docs/zerogravity-edge.md](docs/zerogravity-edge.md).
 -   [ ] **Direct/Argosy path**: A DNS-only record → WAN 443 → Traefik's `public` entrypoint, so media bypasses the tunnel. Blocked by CGNAT; needs a relay.
 
@@ -113,7 +113,6 @@ Previously on the roadmap, now in active use: Copyparty, Switchyard (which repla
 ### 🔄 Automation & CI/CD
 -   **[Watchtower](https://containrrr.dev/watchtower/)**: Auto-updates a deliberately small opt-in set of third-party containers, Mondays at 04:00 (SERV-75). It monitors only containers labelled `com.centurylinklabs.watchtower.enable=true` — currently dozzle, uptime-kuma, datadog and itself. No first-party image is auto-rolled; `deploy.yml` owns those.
 -   **[GitHub Actions Runner](https://github.com/actions/runner)**: Self-hosted runner for deploying changes to this server automatically.
--   **[Semaphore UI](https://semaphoreui.com)**: Modern UI for running Ansible playbooks.
 
 ## 🗄️ Database Architecture
 

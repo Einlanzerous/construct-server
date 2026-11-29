@@ -378,22 +378,6 @@ services:
     depends_on:
       - aperture-backend
 
-  # --- AUTOMATION (Semaphore UI) ---
-  semaphore:
-    image: semaphoreui/semaphore:v2.19.16@sha256:3707a971a57fdc5ac99a184bf83f2efb7d00cbeec8fb08a16a8028f77229e141   # v2.19.16 — pinned to the release tag, not `latest`: upstream re-pointed `latest` at a 2.18 backport three hours after cutting 2.19.16
-    container_name: semaphore
-    restart: unless-stopped
-    ports:
-      - "3002:3000"
-    environment:
-      - SEMAPHORE_DB_DIALECT=sqlite
-      - SEMAPHORE_ADMIN_PASSWORD=${SEMAPHORE_ADMIN_PASSWORD}
-      - SEMAPHORE_ADMIN_NAME=${SEMAPHORE_ADMIN_NAME}
-      - SEMAPHORE_ADMIN_EMAIL=${SEMAPHORE_ADMIN_EMAIL}
-      - SEMAPHORE_ADMIN=${SEMAPHORE_ADMIN}
-    volumes:
-      - semaphore_data:/etc/semaphore
-
   # --- DATABASE (Shared PostgreSQL) ---
   # Pinned BY DIGEST, not by tag (SERV-102). Every first-party service depends on this
   # one container, so recreating it is the single largest blast radius in the stack —
@@ -3524,7 +3508,6 @@ volumes:
   ollama_data:
   copyparty_data:
   uptime-kuma-data:
-  semaphore_data:
   postgres_data:
   postgres_private_data:
   switchyard_uploads:

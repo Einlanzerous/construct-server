@@ -56,7 +56,7 @@
     # The matching recipient is in secrets.sops.yml's `sops.age` block. Without
     # it, this play stops at "Fail if secrets were not loaded" — the common
     # play (above) still applies cleanly. The key normally lives on whatever
-    # workstation runs ansible (laptop / Semaphore); the server has never had
+    # workstation runs ansible (e.g. a laptop); the server has never had
     # it because deploys historically came from elsewhere.
     - name: Load encrypted secrets
       community.sops.load_vars:
