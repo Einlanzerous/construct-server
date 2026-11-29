@@ -21,8 +21,14 @@ ansible/secrets.yml
 *.snapshot
 creds/
 
+# argosy-acquisition: only the compose file is tracked (SATL-133). Everything else in
+# the directory (.env, runtime config with its database, README) stays on the box, so this
+# ignores the contents and re-includes that one file. Git cannot re-include a file under an
+# ignored directory, hence `/*` and not a trailing slash.
+services/argosy-acquisition/*
+!services/argosy-acquisition/docker-compose.yml
+
 # WIP services (not yet landed as their own PRs)
-services/argosy-acquisition/
 services/argosy-derrick/
 
 # System
