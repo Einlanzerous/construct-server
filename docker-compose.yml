@@ -2354,8 +2354,11 @@ services:
     restart: "no"
     # Read by scripts/assert-healthy.sh: an exited-0 container with this label is done,
     # not down. Without it every deploy's health gate would report this as not running.
+    # No healthcheck, on purpose: `construct.unprobed` is read by
+    # tools/healthcheck-coverage (SATL-130), which `construct.oneshot` does not answer.
     labels:
       - construct.oneshot=true
+      - "construct.unprobed=One-shot chown of the catenary_media volume that exits when done, so there is no running process to probe; its exit code is the result"
     user: "0:0"
     entrypoint: ["chown", "-R", "65534:65534", "/data/media"]
     command: []
