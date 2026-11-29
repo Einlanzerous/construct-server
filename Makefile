@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check runner-node-path edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck runner-node-path edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -144,6 +144,25 @@ drift-check:
 #        make health-check svc=switchyard (one service)
 health-check:
 	DEPLOY_ROOT=$(DEPLOY_ROOT) ./scripts/assert-healthy.sh $(svc)
+
+# SATL-130: fail on a container that has neither a Docker health state nor a
+# `construct.unprobed: "<reason>"` label, over the construct-server, construct-server-dev
+# and argosy-acquisition projects, stopped containers included. Read-only. Exit 1 names the
+# uncovered containers; exit 2 (not 0) when Docker is unreadable, an inspect fails or a
+# project has no containers. make reports either failure as its own exit 2; run the program
+# with node where the two must be told apart. Not a deploy gate. The program is tools/healthcheck-coverage/
+# (Node 24, nothing to install), not synced to the deploy root: run this from a checkout.
+healthcheck-coverage:
+	@node tools/healthcheck-coverage/src/check.ts
+
+# The program's tests, over a mock docker CLI (no daemon). Needs Node 24 or later on PATH.
+healthcheck-coverage-test:
+	@npm run --prefix tools/healthcheck-coverage --silent test
+
+# Same shape as base-images-typecheck. Run by healthcheck-coverage.yml before the tests.
+healthcheck-coverage-typecheck:
+	@npm ci --prefix tools/healthcheck-coverage --ignore-scripts --no-audit --no-fund --loglevel=error
+	@npm run --prefix tools/healthcheck-coverage --silent typecheck
 
 # SERV-135: which node do the self-hosted runners run? Each runner's `.path` is
 # captured from the shell that ran config.sh, and an fnm shell writes a tmpfs

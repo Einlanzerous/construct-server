@@ -40,6 +40,19 @@ the stack actually works, which `docker compose ps` does not answer — it fails
 on anything unhealthy and lists every container with no healthcheck at all.
 `deploy.yml` runs it as a post-deploy gate (SERV-102). `make dev-health-check`
 is the dev project's copy, run by `deploy-dev.yml`.
+`make healthcheck-coverage` to ask which containers could not be seen to fail
+(SATL-130): it names every container in the `construct-server`,
+`construct-server-dev` and `argosy-acquisition` projects with neither a Docker health
+state nor a `construct.unprobed: "<reason>"` label. The label is the registry of
+deliberate exceptions and goes on the service in its compose file; a blank reason
+does not count. Stopped containers are counted, so a crashed service cannot leave the
+list by being down, and a completed one-shot needs a reason too
+(`construct.oneshot` answers `assert-healthy.sh`, not this). It reads containers, not
+compose files, so a service whose container was removed is not listed. Exit 1 means
+something is uncovered; exit 2 means it could not tell (Docker unreadable, a failed
+inspect, a scoped project with no containers); `make` reports both as its own exit 2,
+so run `node tools/healthcheck-coverage/src/check.ts` where the difference matters. It
+is run by hand, from a checkout, and gates no deploy. `make healthcheck-coverage-test` shows it can fail.
 `make assert-tokens` / `make dev-assert-tokens` after anything that changes the
 rendered environment — a vault edit, a `signet sync`, a rotation. It asks whether the
 switchyard API tokens in the resolved compose config carry a shape switchyard will
