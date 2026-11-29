@@ -40,8 +40,7 @@
 #   port         the port the service listens on INSIDE the network, not a
 #                published host port.
 #   health_path  defaults to /healthz. Set it when the contract lives elsewhere
-#                (interlock-web and cook_book both answer at /api/health;
-#                interlock's /healthz is a page route that 302s to /login).
+#                (cook_book answers at /api/health).
 #
 # Options:
 #   --allow-no-version   register despite the service reporting no version.
