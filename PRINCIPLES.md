@@ -91,6 +91,31 @@ differently on different days.
   the floor to the Firefox release current at that time, edits this section
   and files the per-project bump tickets. Nothing else raises it.
 
+### Frontend work follows its design
+
+Nearly everything here with a frontend has a design, kept as a claude.ai
+artifact (older `claude.ai/design` links are being retired, SWY-593).
+Frontends have drifted from theirs repeatedly, typically after a
+session was signed out, could not open the design, and built on anyway
+(SERV-387).
+
+- **Open the design before writing or changing UI.** Look for it on the ticket
+  (a `design` ref), then the Switchyard project's `design_url`, then the repo's
+  `CLAUDE.md` or UI docs.
+- **If it cannot be opened, stop the UI work and tell the operator what
+  failed:** signed out, an auth error, no tool that reads it, or only part of it
+  loading. Ticket text, repo docs, screenshots, a copy saved earlier, memory and
+  the existing code are not substitutes. Work that does not touch the UI can
+  continue. A subagent reports back to its parent; a headless session says so in
+  its output, and on the ticket if it can.
+- **No design found is a question, not a licence.** Ask before assuming there is
+  none, record the answer where the next session will look, and have the PR say
+  there is no design and who confirmed it.
+- **Only the operator waives this**, for the task in hand. The PR then says the
+  UI was not checked against a design.
+- **The PR names the design and the screens it was checked against**, and lists
+  each deliberate departure with its reason.
+
 ## 3. Release discipline
 
 **All repos follow Conventional Commits + release-please.** New repos go on this
@@ -520,6 +545,11 @@ this file. Concrete checks:
 - A new status that renames a canonical one → finding.
 - A PR that changes a visible surface and describes it in prose with no image →
   finding (§5 *Show, don't describe*). A Nit, not a block: the fix is one upload.
+- A PR that changes a visible surface and names neither the design it was checked
+  against, nor the operator's waiver, nor that the operator confirmed there is no
+  design → finding (§2
+  *Frontend work follows its design*). A Nit, not a block. Decided from the PR
+  description; the reviewer does not need to open the design.
 - A PR carrying a Switchyard ticket key in its title or branch, touching
   `REVIEW.md` or `CLAUDE.md`, in a repository whose `REVIEW.md` has no
   `## Reviewing a plan` section → finding (§5 *Plans are reviewed by a machine
