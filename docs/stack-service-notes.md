@@ -94,6 +94,28 @@ the read-only drop folder, `derive-tmp/` the derivative worker's scratch), bind-
 can move to a bigger drive by changing one variable. **The originals are not backed up
 off-box** (owner-deferred; `docs/backups.md`). genzo runs `mem_limit: 3g` (2 derive jobs x 1024 MiB). `TRESTLE_TAG` now covers both Trestles.
 
+## `codedrip`
+
+`codedrip` is not in the compose file: it is a host process (repo
+`Einlanzerous/codedrip`, Switchyard project DRIP), a systemd **user** unit
+`codedrip.service` on port 4022 with its SQLite store, estate profile and git mirrors
+under `~/.codedrip/`. It runs on the host because its Claude Code provider is the
+owner's own `claude` login and its git sources are mirrored over the owner's SSH key;
+drydock-daemon and signet are the precedents. Install and upgrade are `make install` in
+its repo (`docs/running.md` there).
+
+The stack carries two things for it (DRIP-9): an `internal`-only router with
+`cf-access-jwt` for `codedrip.zerogravity.industries`, whose backend is
+`http://host.docker.internal:4022`, and the `extra_hosts` entry on `traefik` that gives
+that name an address. The Access application, tunnel route and DNS record were created
+with `purser provision-service`. The app does not verify the assertion a second time:
+port 4022 is also published to the LAN with no login, as the other LAN services are, so
+a second check behind the guard would protect nothing the LAN port does not already
+expose. That is acceptable only while 4022 is not forwarded from the WAN.
+
+It is not in Switchyard's delivery inventory and has no `versions-host.env` pin yet: it
+runs a local build reporting `dev` until DRIP-16.
+
 ## Healthchecks
 
 **Docker computes health and acts on none of it.** `restart: unless-stopped`

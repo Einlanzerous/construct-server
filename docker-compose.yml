@@ -3200,6 +3200,10 @@ services:
       - ./config/traefik/dynamic:/etc/traefik/dynamic:ro
       - traefik_letsencrypt:/letsencrypt
       - traefik_access_logs:/var/log/traefik
+    # DRIP-9: the codedrip router's backend is a host process (port 4022), so
+    # Traefik needs a name for the host. Same mapping switchyard uses for signet.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       # Both, and for different jobs (SERV-107). construct_net is how Traefik reaches the
       # backends it proxies to; construct_edge_net is the only place the `internal`
@@ -3290,7 +3294,7 @@ services:
       # and the routers agree, so they cannot drift apart silently.
       # SERV-268: the heitan entry must equal HEITAN_CF_ACCESS_AUD on the heitan service and
       # CF_ACCESS_GATEWAY_AUD on switchyard and switchyard-mcp (check-edge-auth 4 and 5c).
-      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6
+      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c
       # enforce | audit. `audit` logs the decision it WOULD have made and allows the
       # request anyway — it exists so the cutover could be rehearsed against real traffic
       # before three live routers went fail-closed at once, and it is not a steady state.
