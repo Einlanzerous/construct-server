@@ -24,6 +24,13 @@
 # because its image declares its own. To ask whether all of them pass, from the repo root:
 #   DEPLOY_ROOT="$PWD/services/argosy-acquisition" COMPOSE_FILE=docker-compose.yml \
 #     ./scripts/assert-healthy.sh
+# If it fails, ignore the `make force-recreate` command it suggests: that one acts on the
+# prod project. Here it is, in this directory:
+#   docker compose up -d --force-recreate --no-deps <service>
+#
+# IMAGES follow :latest, not the digest pins CLAUDE.md asks of third-party images.
+# Adding the healthchecks did not change that. The probes need curl in the image, and
+# calibre's also needs ss, so run assert-healthy.sh after taking newer images.
 # =============================================================================
 
 services:
