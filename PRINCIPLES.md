@@ -93,8 +93,9 @@ differently on different days.
 
 ### Frontend work follows its design
 
-Nearly everything here with a frontend has a design: a Claude Design project or
-an artifact. Frontends have drifted from theirs repeatedly, typically after a
+Nearly everything here with a frontend has a design, kept as a claude.ai
+artifact (older `claude.ai/design` links are being retired, SWY-593).
+Frontends have drifted from theirs repeatedly, typically after a
 session was signed out, could not open the design, and built on anyway
 (SERV-387).
 
@@ -108,7 +109,8 @@ session was signed out, could not open the design, and built on anyway
   continue. A subagent reports back to its parent; a headless session says so in
   its output, and on the ticket if it can.
 - **No design found is a question, not a licence.** Ask before assuming there is
-  none, and record the answer where the next session will look.
+  none, record the answer where the next session will look, and have the PR say
+  there is no design and who confirmed it.
 - **Only the operator waives this**, for the task in hand. The PR then says the
   UI was not checked against a design.
 - **The PR names the design and the screens it was checked against**, and lists
@@ -544,7 +546,8 @@ this file. Concrete checks:
 - A PR that changes a visible surface and describes it in prose with no image →
   finding (§5 *Show, don't describe*). A Nit, not a block: the fix is one upload.
 - A PR that changes a visible surface and names neither the design it was checked
-  against, nor the operator's waiver, nor that no design exists → finding (§2
+  against, nor the operator's waiver, nor that the operator confirmed there is no
+  design → finding (§2
   *Frontend work follows its design*). A Nit, not a block. Decided from the PR
   description; the reviewer does not need to open the design.
 - A PR carrying a Switchyard ticket key in its title or branch, touching
