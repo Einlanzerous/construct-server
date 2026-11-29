@@ -37,12 +37,14 @@ practice. That decision depends on whether your workflow needs tools.
 
 ---
 
+> Qwen models are excluded under the estate model-origin rule. The Qwen entries in the historical eval docs and the `qwen3:*` knob row below are a record, not a recommendation.
+
 ## When to run a new bakeoff
 
 | Trigger | What to compare |
 |---|---|
 | Major GPU swap | Same prompts, new local model lineup, document throughput change |
-| New Gemma / Qwen / Llama generation | Add it to the lineup, re-grade |
+| New Gemma / Llama generation | Add it to the lineup, re-grade |
 | Claude model bump (e.g. Opus 4.7 → 5.0) | Re-run Claude side, hold local fixed |
 | Major ROCm / Ollama / vLLM upgrade | Spot-check 3 prompts to catch throughput regressions |
 | Adding a new workload pattern | New prompt — see "adding prompts" below |
@@ -58,7 +60,7 @@ you can see what changed between runs.
 cd bakeoff
 ./run.sh                                              # all 8 prompts, all default generators
 ./run.sh 03 07                                        # only prompts 03 and 07
-GEN_MODELS=gemma4:31b,qwen3:32b,llama4:70b ./run.sh   # override local lineup
+GEN_MODELS=gemma4:31b,llama4:70b ./run.sh   # override local lineup
 CLAUDE_MODEL=opus ./run.sh                            # pin Claude to a specific model
 ```
 
