@@ -115,12 +115,13 @@ on:
           - placard
           - plimsoll
           - purser
+          - satlink
           - sextant
           - signet
           - switchyard
           - trestle
       version:
-        description: "Target tag — major.minor (1.11). signet takes a FULL release tag (v1.9.1). A sha only to roll back to a pin from before SERV-125"
+        description: "Target tag — major.minor (1.11). signet takes a FULL release tag (v1.9.1), satlink a full version (0.11.0). A sha only to roll back to a pin from before SERV-125"
         required: true
         type: string
       kind:
@@ -316,6 +317,21 @@ jobs:
           echo "PIN_KEY=$key" >> "$GITHUB_ENV"
           echo "PIN_FILE=$file" >> "$GITHUB_ENV"
           echo "Service '$SERVICE' pins via $key in $file"
+
+      # SATLINK_TAG is deliberately a full version (versions.env says why): a release that
+      # needs a new variable must not float in under a pin that predates its compose block.
+      # Refused before anything is written. verify-tag.sh below still checks the tag exists.
+      - name: Require a full version for satlink
+        if: inputs.service == 'satlink'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Error: '$VERSION' is not a full satlink version."
+            echo "Expected MAJOR.MINOR.PATCH with no 'v', e.g. 0.11.0. Nothing was committed."
+            exit 1
+          fi
 
       - name: Log in to GitHub Container Registry
         # Skipped for signet, which has no image: its artifact is a GitHub Release asset,
