@@ -2741,12 +2741,13 @@ services:
       - construct_net
     # No depends_on: ComfyUI is outside this project, and arcus degrades to a
     # "COMFY offline" pill rather than failing when it is down.
-    # The image is oven/bun:1-slim: no wget, no curl. Probe with bun itself,
-    # the same line as the image's own HEALTHCHECK (compose overrides it, so it
-    # has to be repeated here or the container is unhealthy for lack of wget —
-    # which is exactly how the first deploy failed).
+    # The image is oven/bun:1-slim: no wget, no curl, so probe with bun itself.
+    # This override reads /healthz, which answers 503 when SQLite cannot be read;
+    # the image's own HEALTHCHECK still reads /api/health, so dropping the
+    # override would lose that check. Without a probe that exists in the image the
+    # container is unhealthy, which is how the first deploy failed (wget).
     healthcheck:
-      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
