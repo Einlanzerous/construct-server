@@ -675,6 +675,17 @@ services:
       - construct_net
     depends_on:
       - postgres
+    # /healthz answers 503 when the database cannot be reached. The image is node:24-slim:
+    # no wget, no curl, so probe with node itself, on the PORT the server listens on.
+    # The web listener only; this says nothing about the MCP listener.
+    # start_period covers the entrypoint's `prisma migrate deploy`, which runs before
+    # the server listens.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # --- ARGOSY (media streaming) ---
   # Single Go binary with the Vue SPA embedded + ffmpeg/Intel-QSV runtime (image
