@@ -116,6 +116,15 @@ services:
     networks:
       - default
       - construct_net
+    healthcheck:
+      # The CLI asks the serving process (GET /api/tags on loopback), so it fails when the
+      # server does; the image ships no curl or wget. No model is loaded and nothing
+      # outside the container is contacted. Same probe as plimsoll-llm (SATL-134).
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   # --- PLIMSOLL MODEL SANDBOX (PLIM-14) ---
   # A dedicated Ollama for Plimsoll's model calls, separate from the shared one above
@@ -518,6 +527,17 @@ services:
       - GENZO_DB_PASSWORD=${GENZO_DB_PASSWORD}
     networks:
       - construct_net
+    healthcheck:
+      # Over TCP on purpose: the temporary server initdb runs on an empty volume listens
+      # on the Unix socket only, so a socket probe would pass before the real one is up.
+      # pg_isready needs no password. It shows the server accepts connections, not that
+      # any role or database works. Nothing may add `condition: service_healthy` on this
+      # without a decision of its own (SATL-134).
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # --- APP SERVICES ---
   # --- PRIVATE POSTGRES (PLIM-8) ---
@@ -2719,7 +2739,7 @@ services:
       - construct_net
       - genzo_blob_net
     depends_on:
-      # postgres has no healthcheck, so plain ordering, as everywhere else. genzo
+      # Plain ordering, as everywhere else: nothing gates on postgres's health. genzo
       # refuses to boot on an unreachable catalog and `restart` brings it back.
       postgres:
         condition: service_started
@@ -3238,6 +3258,16 @@ services:
       # tunneled hosts; waiting for it to report healthy would instead hold the
       # WAN/Argosy path down for the same window, which is the worse trade.
       - cf-access-guard
+    healthcheck:
+      # /ping lives on its own entrypoint bound to the container's loopback (traefik.yml),
+      # so no other container, the host or the WAN can reach it. It shows the process
+      # serves HTTP, not that a router, a certificate, the guard or a backend works
+      # (SATL-134).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # --- ORIGIN AUTH (cf-access-guard) — SERV-106 ---
   # Validates the Cloudflare Access JWT at the ORIGIN. Cloudflare Access is enforced
@@ -3358,6 +3388,14 @@ services:
       - traefik_access_logs:/var/log/traefik:ro
     networks:
       - construct_net
+    healthcheck:
+      # The local API's own /health, on loopback. It says nothing about the Central API,
+      # the hub, or whether the access log is being read (SATL-134).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
 
   # --- CLOUDFLARE TUNNEL (cloudflared) — SERV-23 ---
   # Dashboard-managed (token) tunnel. Runs ON construct_net so it can reach Traefik's
@@ -3374,6 +3412,13 @@ services:
     container_name: cloudflared
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    labels:
+      # No healthcheck, on purpose (SATL-134). The image holds the cloudflared binary and
+      # no shell or HTTP client, and its one probe, `cloudflared tunnel ready`, fails
+      # whenever no edge connection is up: during a Cloudflare or uplink outage it would
+      # turn every prod deploy red through assert-healthy.sh, promotes and rollbacks
+      # included. Do not copy cloudflared-dev's check here.
+      construct.unprobed: "The image has no shell or HTTP client, and its only probe (cloudflared tunnel ready) fails whenever Cloudflare or the uplink is unreachable, which must not fail a prod deploy"
     environment:
       # Same token you stored in .env for the host run — reused verbatim.
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
