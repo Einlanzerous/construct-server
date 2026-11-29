@@ -1872,13 +1872,17 @@ services:
     depends_on:
       - postgres
     healthcheck:
-      # /api/health is public (unauthenticated); bun is in the image, so no extra tools.
+      # /healthz is public and answers 503 when postgres cannot be reached; bun is in
+      # the image, so no extra tools. Read the body, not just the status: below
+      # interlock 1.5 this path redirects to the login page, which answers 200. So
+      # rolling INTERLOCK_TAG below 1.5 means reverting this line too, or the check
+      # reads unhealthy (SATL-124).
       test:
         [
           "CMD",
           "bun",
           "-e",
-          "fetch('http://127.0.0.1:3000/api/health').then(r=>r.json()).then(h=>process.exit(h.ok?0:1)).catch(()=>process.exit(1))",
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>r.json()).then(h=>process.exit(h.status==='ok'?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 30s
       timeout: 10s
