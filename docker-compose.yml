@@ -255,6 +255,15 @@ services:
       - ./config/copyparty.conf:/cfg/copyparty.conf
     environment:
       - E=idk  # Enable basic drag-and-drop upload
+    # The probe copyparty's own compose examples use (SATL-132): the `/._` keeps it out of
+    # the log, and ?reset lists no folder. It shows the HTTP server answers, not that
+    # /data is mounted or readable.
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q 'http://127.0.0.1:3923/?reset=/._' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # --- OBSERVABILITY (Datadog + Dozzle) ---
   datadog:
@@ -301,6 +310,16 @@ services:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+    # The image has no shell or HTTP client, so the binary asks its own /healthcheck,
+    # which answers 200 only if it can also ping the Docker socket (SATL-132). Exec form
+    # for the same reason. The tag floats: an image that drops the subcommand reads
+    # unhealthy.
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   # --- MONITORING (Uptime Kuma) ---
   uptime-kuma:
@@ -361,6 +380,11 @@ services:
 
   # --- AUTOMATION (Semaphore UI) ---
   semaphore:
+    # WARNING: recreating this container destroys its database. SQLite writes to
+    # /var/lib/semaphore, which no volume covers (the one below is /etc/semaphore). Any
+    # change to this service's spec recreates it, so it has no healthcheck and no
+    # construct.unprobed label yet (SATL-132). Move the database to a volume first
+    # (SERV-392).
     image: semaphoreui/semaphore:v2.19.16@sha256:3707a971a57fdc5ac99a184bf83f2efb7d00cbeec8fb08a16a8028f77229e141   # v2.19.16 — pinned to the release tag, not `latest`: upstream re-pointed `latest` at a 2.18 backport three hours after cutting 2.19.16
     container_name: semaphore
     restart: unless-stopped
@@ -2111,6 +2135,15 @@ services:
       - "5321:80"
     environment:
       - DRYDOCK_DAEMON_PORT=4318
+    # Dials `/`, not /healthz: nginx answers /healthz with the SPA's HTML, and Satlink
+    # treats a service whose check dials /healthz as probed (SATL-132). It shows nginx
+    # serves the bundle, nothing about the daemon on the host.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # --- ESTATE WIKI (SERV-101) — generated, served read-only ---
   # A static site and nothing more: no database, no auth surface, no state. The
@@ -2143,6 +2176,14 @@ services:
       - ./config/wiki/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       - construct_net
+    # Dials `/`, so an empty site mount reads unhealthy. Satlink probes /healthz
+    # separately (SATL-132). 127.0.0.1 because the conf listens on IPv4 only.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # --- CATENARY (self-hosted chat for a small trusted group) — SERV-168 / CANT-16 ---
   # One static Go binary. Text, images and voice notes over an append-only log with a
