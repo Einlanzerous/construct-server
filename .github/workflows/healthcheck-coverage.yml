@@ -1,0 +1,38 @@
+name: Healthcheck Coverage
+
+# Type-check and tests for tools/healthcheck-coverage (SATL-130). The check itself reads the
+# estate's Docker daemon and is run by hand (`make healthcheck-coverage`); the tests drive it
+# over a mock docker CLI, so this job needs no daemon, no secret and no write permission.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/healthcheck-coverage/**'
+      - 'Makefile'
+      - '.github/workflows/healthcheck-coverage.yml'
+  push:
+    branches: ["main"]
+    paths:
+      - 'tools/healthcheck-coverage/**'
+      - 'Makefile'
+      - '.github/workflows/healthcheck-coverage.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Scripts off: the type checker is the only thing installed.
+      - name: Type-check and test the coverage check
+        run: make healthcheck-coverage-typecheck healthcheck-coverage-test

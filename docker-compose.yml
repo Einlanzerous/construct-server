@@ -321,6 +321,9 @@ services:
     image: ghcr.io/einlanzerous/aperture/backend:${APERTURE_TAG:-latest}
     container_name: aperture-backend
     restart: unless-stopped
+    # No healthcheck, on purpose. Read by tools/healthcheck-coverage (SATL-130).
+    labels:
+      construct.unprobed: "Aperture is to be retired (SERV-383), so it gets no healthcheck"
     ports:
       - "8888:8888"
     volumes:
@@ -349,6 +352,8 @@ services:
     image: ghcr.io/einlanzerous/aperture/frontend:${APERTURE_TAG:-latest}
     container_name: aperture-frontend
     restart: unless-stopped
+    labels:
+      construct.unprobed: "Aperture is to be retired (SERV-383), so it gets no healthcheck"
     ports:
       - "80:80"
     depends_on:
