@@ -629,6 +629,18 @@ http:
       middlewares:
         - cf-access-jwt
 
+    # CodeDrip (DRIP-9): the learning feed, one tunneled host, gated like genzo.
+    # `internal` ONLY, no `-direct` router on `public`. The backend is a HOST
+    # process, not a container (see the codedrip service below), so the guard's
+    # forwardAuth is the only Access check on this path.
+    codedrip:
+      entryPoints:
+        - internal
+      rule: "Host(`codedrip.zerogravity.industries`)"
+      service: codedrip
+      middlewares:
+        - cf-access-jwt
+
     # Estate wiki (SERV-101): generated static site, tunneled + Cloudflare Access.
     # `internal` only, like switchyard and lyceum — the wiki assembles the whole
     # stack's topology, host exposure and environment-variable names onto one
@@ -934,6 +946,17 @@ http:
         # equal GENZO_PORT on the genzo service.
         servers:
           - url: "http://genzo:4019"
+
+    # CODEDRIP (DRIP-9): a systemd user unit on the host (`codedrip.service`,
+    # port 4022), because it shells out to the owner's Claude Code login and
+    # mirrors git over the owner's SSH key, neither of which a container has.
+    # Reached through the host gateway, the way switchyard reaches signet.
+    codedrip:
+      loadBalancer:
+        # Literal: the file provider does not expand compose variables. It must
+        # equal the port in codedrip's host/codedrip.service.
+        servers:
+          - url: "http://host.docker.internal:4022"
 
     # Never actually reached — deny-all returns 403 first. Present only because a
     # Traefik router requires a service reference.

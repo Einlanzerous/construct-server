@@ -94,6 +94,34 @@ the read-only drop folder, `derive-tmp/` the derivative worker's scratch), bind-
 can move to a bigger drive by changing one variable. **The originals are not backed up
 off-box** (owner-deferred; `docs/backups.md`). genzo runs `mem_limit: 3g` (2 derive jobs x 1024 MiB). `TRESTLE_TAG` now covers both Trestles.
 
+## `codedrip`
+
+`codedrip` is not in the compose file: it is a host process (repo
+`Einlanzerous/codedrip`, Switchyard project DRIP), a systemd **user** unit
+`codedrip.service` on port 4022 with its SQLite store, estate profile and git mirrors
+under `~/.codedrip/`. It runs on the host because its Claude Code provider is the
+owner's own `claude` login and its git sources are mirrored over the owner's SSH key;
+drydock-daemon and signet are the precedents. Install and upgrade are `make install` in
+its repo (`docs/running.md` there).
+
+The stack carries two things for it (DRIP-9): an `internal`-only router with
+`cf-access-jwt` for `codedrip.zerogravity.industries`, whose backend is
+`http://host.docker.internal:4022`, and the `extra_hosts` entry on `traefik` that gives
+that name an address. The Access application, tunnel route and DNS record were created
+with `purser provision-service`. The app does not verify the assertion a second time,
+and that is a choice with a cost. The unit listens on `*:4022`, every interface, with no
+login: the LAN, the tailnet, and docker0, which means **every container in the stack**
+(the backends of the `-direct` public routers included) can reach it unauthenticated, and
+it can start model work on the owner's Claude login. A check behind the guard would add
+nothing while that is true. The app is not a secret one (the Access policy admits the
+`zerogravity-members` group), but whether the in-stack path is acceptable is the owner's
+call and is recorded on DRIP-9. The way to tighten it is the one
+signet took (SERV-65/69): bind named addresses and put the in-app `pkg/cfaccess` check
+on the docker0 listener, which would then protect something.
+
+It is not in Switchyard's delivery inventory and has no `versions-host.env` pin yet: it
+runs a local build reporting `dev` until DRIP-16.
+
 ## Healthchecks
 
 **Docker computes health and acts on none of it.** `restart: unless-stopped`
