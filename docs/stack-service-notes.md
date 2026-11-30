@@ -108,10 +108,15 @@ The stack carries two things for it (DRIP-9): an `internal`-only router with
 `cf-access-jwt` for `codedrip.zerogravity.industries`, whose backend is
 `http://host.docker.internal:4022`, and the `extra_hosts` entry on `traefik` that gives
 that name an address. The Access application, tunnel route and DNS record were created
-with `purser provision-service`. The app does not verify the assertion a second time:
-port 4022 is also published to the LAN with no login, as the other LAN services are, so
-a second check behind the guard would protect nothing the LAN port does not already
-expose. That is acceptable only while 4022 is not forwarded from the WAN.
+with `purser provision-service`. The app does not verify the assertion a second time,
+and that is a choice with a cost. The unit listens on `*:4022`, every interface, with no
+login: the LAN, the tailnet, and docker0, which means **every container in the stack**
+(the backends of the `-direct` public routers included) can reach it unauthenticated, and
+it can start model work on the owner's Claude login. A check behind the guard would add
+nothing while that is true. The owner accepted this on 2026-11-29 (not a secret app; the
+Access policy admits the `zerogravity-members` group). The way to tighten it is the one
+signet took (SERV-65/69): bind named addresses and put the in-app `pkg/cfaccess` check
+on the docker0 listener, which would then protect something.
 
 It is not in Switchyard's delivery inventory and has no `versions-host.env` pin yet: it
 runs a local build reporting `dev` until DRIP-16.
