@@ -124,6 +124,15 @@ entryPoints:
   traefik:
     address: ":8080"
 
+  # /ping for the compose healthcheck (SATL-134), on the container's loopback only.
+  ping:
+    address: "127.0.0.1:8082"
+
+# Without `entryPoint` Traefik would serve /ping on the `traefik` entrypoint above, which
+# listens on every interface.
+ping:
+  entryPoint: ping
+
 providers:
   file:
     # Explicit allowlist of routers/services/middlewares. No Docker provider: the
