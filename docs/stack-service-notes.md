@@ -113,8 +113,9 @@ and that is a choice with a cost. The unit listens on `*:4022`, every interface,
 login: the LAN, the tailnet, and docker0, which means **every container in the stack**
 (the backends of the `-direct` public routers included) can reach it unauthenticated, and
 it can start model work on the owner's Claude login. A check behind the guard would add
-nothing while that is true. The owner accepted this on 2026-11-29 (not a secret app; the
-Access policy admits the `zerogravity-members` group). The way to tighten it is the one
+nothing while that is true. The app is not a secret one (the Access policy admits the
+`zerogravity-members` group), but whether the in-stack path is acceptable is the owner's
+call and is recorded on DRIP-9. The way to tighten it is the one
 signet took (SERV-65/69): bind named addresses and put the in-app `pkg/cfaccess` check
 on the docker0 listener, which would then protect something.
 
