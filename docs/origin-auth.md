@@ -21,8 +21,10 @@ can *connect*; the middleware decides who is *served*. "Unroutable" is not
 weeks. A host with no AUD entry is refused, so a new tunneled router that nobody
 mapped is unreachable (loud) rather than unauthenticated (silent), and
 `scripts/check-edge-auth.sh` fails if a router lacks the middleware or the map and
-the routers disagree. **Exemptions are an allowlist, not a pattern, and there are
-exactly two, of two different shapes.** `switchyard-github-webhook` is one host and
+the routers disagree. It also fails any router, on either edge, that names no
+`entryPoints` (SERV-391): Traefik would serve it on the default entrypoints, and the
+checks that select routers by entrypoint would never look at it. **Exemptions are an
+allowlist, not a pattern, and there are exactly two, of two different shapes.** `switchyard-github-webhook` is one host and
 one **exact** `Path()`, because GitHub cannot authenticate to Access — Access
 carries a Bypass policy on that path and injects no assertion at all, so without
 an exempt router the webhook 403s and external-ref updates and PR-merge auto-close

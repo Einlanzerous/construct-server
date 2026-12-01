@@ -17,7 +17,8 @@
 # suite follows the estate's host list instead of restating it.
 #
 # Never touches the network, Docker or the running stack, so it is safe at any time.
-# Prod edge only: --dev runs the same code with different paths and needs a dev stack.
+# The prod edge, apart from the SERV-391 section, which also runs --dev --config-only
+# against a copy of the dev files. Dev's live half needs a dev stack and is not run.
 #
 # Usage: ./scripts/check-edge-auth-test.sh   (or: make edge-auth-test)
 
@@ -541,6 +542,75 @@ run_planted "no backend URL set -> nothing to check, green" 0 "ok    CF_ACCESS_A
 world; planted; strip_mw heitan cf-access-jwt
 run_planted "heitan's router loses cf-access-jwt -> red" 1 \
   "FAIL  internal routers with no cf-access-jwt middleware: heitan"
+
+echo
+echo "=== check-edge-auth.sh a router naming no entryPoints (SERV-391) ==="
+
+# Traefik serves such a router on the default entrypoints, and every selection in the
+# script that goes by entrypoint skips it. Each case plants one on an otherwise sound
+# config, so the SERV-391 line is the only thing that can have turned it red.
+DEV_ROUTERS_REL=config/traefik-dev/dynamic/routers.yml
+planted_dev() {
+  rm -rf "$TMP/planted"; mkdir -p "$TMP/planted/scripts" "$TMP/planted/config/traefik-dev/dynamic"
+  cp "$REPO/scripts/check-edge-auth.sh" "$TMP/planted/scripts/"
+  cp "$REPO/config/traefik-dev/traefik.yml" "$TMP/planted/config/traefik-dev/"
+  cp "$REPO/$DEV_ROUTERS_REL" "$TMP/planted/config/traefik-dev/dynamic/"
+  cp "$REPO/docker-compose.dev.yml" "$TMP/planted/"
+}
+run_planted_dev() {
+  local name="$1" want="$2"; shift 2
+  OUT="$(PATH="$BIN:$PATH" FIX="$TMP/case" "$TMP/planted/scripts/check-edge-auth.sh" --dev --config-only 2>&1)"; local rc=$?
+  local missing=""
+  for needle in "$@"; do printf '%s' "$OUT" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
+  elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
+  else ok "$name"; fi
+}
+# add_router <routers file> <name> <body line>... -- first in http.routers.
+add_router() {
+  local rel="$1" block="    $2:" line; shift 2
+  for line in "$@"; do block="$block"$'\n'"      $line"; done
+  subst "$rel" $'\n  routers:\n' $'\n  routers:\n'"$block"$'\n\n'
+}
+GHOST_RULE='rule: "Host(`'"$HOST"'`)"'
+NAMED_OK="ok    every router names its entryPoints"
+RED="FAIL  router(s) naming no entryPoints:"
+
+world; planted
+run_planted "prod: the real config -> green, said so" 0 "$NAMED_OK"
+
+world; planted; add_router $ROUTERS_REL ghost "$GHOST_RULE" "service: ghost"
+run_planted "prod: no entryPoints key, no cf-access-jwt -> red, naming the router" 1 "$RED http:ghost"
+run_planted_live "prod: the same in a deploy (live) -> red" 1 "$RED http:ghost" \
+  "origin: NOT (or not fully) authenticating requests."
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints: []" "$GHOST_RULE" "service: ghost"
+run_planted "prod: an empty entryPoints list -> red" 1 "$RED http:ghost"
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints:" "$GHOST_RULE" "service: ghost"
+run_planted "prod: a null entryPoints -> red" 1 "$RED http:ghost"
+
+world; planted; add_router $ROUTERS_REL ghost "$GHOST_RULE" "service: ghost" "middlewares: [cf-access-jwt]"
+run_planted "prod: gated, but no entryPoints -> still red" 1 "$RED http:ghost"
+
+world; planted; add_router $ROUTERS_REL ghost 'rule: "Host(`ghost-direct.zerogravity.industries`)"' "service: ghost"
+run_planted "prod: a -direct host with no entryPoints (outside the -direct selection) -> red" 1 "$RED http:ghost"
+
+world; planted; subst $ROUTERS_REL $'    placard:\n      entryPoints:\n        - internal\n' $'    placard:\n'
+run_planted "prod: an exempt router is not excused -> red" 1 "$RED http:placard"
+
+world; planted
+printf '\ntcp:\n  routers:\n    ghost-tcp:\n      rule: "HostSNI(`*`)"\n      service: ghost\n' >> "$TMP/planted/$ROUTERS_REL"
+run_planted "prod: a tcp router with no entryPoints -> red" 1 "$RED tcp:ghost-tcp"
+
+world; planted_dev
+run_planted_dev "dev: the real config -> green, said so" 0 "Dev edge auth (SERV-93)" "$NAMED_OK"
+
+world; planted_dev; add_router $DEV_ROUTERS_REL ghost 'rule: "Host(`switchyard-dev.zerogravity.industries`)"' "service: switchyard-dev"
+run_planted_dev "dev: no entryPoints key, no cf-access-jwt -> red, naming the router" 1 "$RED http:ghost"
+
+world; planted_dev; add_router $DEV_ROUTERS_REL ghost "entryPoints: []" 'rule: "Host(`switchyard-dev.zerogravity.industries`)"' "service: switchyard-dev" "middlewares: [cf-access-jwt]"
+run_planted_dev "dev: gated, but an empty entryPoints list -> still red" 1 "$RED http:ghost"
 
 echo
 echo "$PASS passed, $FAIL failed"

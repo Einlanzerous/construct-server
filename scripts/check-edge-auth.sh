@@ -20,6 +20,10 @@
 # only the live probe sees it.
 #
 # WHAT IS CHECKED
+#   0. Every router (http, tcp and udp) names its `entryPoints` (SERV-391). Traefik
+#      attaches a router that names none to the default entrypoints, so it can be served
+#      on `internal` or `public` while check 1 and the `-direct` rule, which select
+#      routers by the entrypoint they name, never look at it. No exemption covers this.
 #   1. Every router on the `internal` entrypoint carries the cf-access-jwt
 #      middleware.
 #   2. The guard's CF_ACCESS_AUD_MAP covers exactly the GATED routers' hosts — no
@@ -235,12 +239,33 @@ def bad(msg):
 # entry and dev has none.
 EXEMPT = json.loads(os.environ["EXEMPT_JSON"])
 
-_routers_doc = (yaml.safe_load(open(routers_file)) or {}).get("http", {}) or {}
+_dynamic_doc = yaml.safe_load(open(routers_file)) or {}
+_routers_doc = _dynamic_doc.get("http", {}) or {}
 routers = _routers_doc.get("routers", {}) or {}
 # The service backends, needed to answer WHICH host a given container is served
 # on (SERV-162). Without this the audience cross-check can only ask whether a
 # value appears somewhere in the map, which a wrong-but-real AUD satisfies.
 router_services = _routers_doc.get("services", {}) or {}
+
+# EVERY ROUTER NAMES ITS ENTRYPOINTS (SERV-391). Everything below that picks routers by
+# entrypoint reads the list the router wrote, so one that wrote none is in no selection,
+# while Traefik serves it on the default entrypoints. Refused outright, rather than
+# counted as `internal`, because it would be on others too: neither static config sets
+# `asDefault`, so in prod `public` is a default as well. An absent key, a null and an
+# empty list are all "none".
+unnamed = sorted(
+    f"{proto}:{n}"
+    for proto in ("http", "tcp", "udp")
+    for n, r in ((_dynamic_doc.get(proto) or {}).get("routers") or {}).items()
+    if not (r or {}).get("entryPoints")
+)
+if unnamed:
+    bad(f"router(s) naming no entryPoints: {', '.join(unnamed)}")
+    print("        Traefik attaches such a router to the default entrypoints, and none of the")
+    print("        per-entrypoint checks here would look at it. Name its `entryPoints`.")
+else:
+    print("  ok    every router names its entryPoints")
+
 internal = {n: r for n, r in routers.items() if "internal" in (r.get("entryPoints") or [])}
 
 if not internal:
