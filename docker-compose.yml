@@ -2858,6 +2858,16 @@ services:
     # SEXTANT_PORT below.
     labels:
       construct.healthz-port: "4015"
+    # Published on all interfaces so the digest UI (sextant 0.6.0, SXT-22/23/24) opens
+    # from a LAN browser at http://imperial-construct:4015, as every estate UI does
+    # (SERV-408). Without it, the only way in was a tunnel to the container's IP, which
+    # changes on every redeploy. A literal like SEXTANT_PORT below, and the two must
+    # be equal. The web bundle holds no figure about one person: the image's web build
+    # defines none. What a LAN reader sees is the served digest, meaning posting
+    # ranges and comp verdict words. SXT-95 narrows that shape before any wider
+    # audience (the SXT-94 edge hostname, the SXT-100 MCP through Heitan).
+    ports:
+      - "4015:4015"
     environment:
       # 4015: the next free slot in the estate's 40xx block after trestle's 4014
       # (cf-access-guard holds 4020). `sextant healthcheck` reads the same variable,
