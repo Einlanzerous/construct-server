@@ -2904,10 +2904,10 @@ services:
     # equal by construction rather than by two vault entries kept in step by hand.
     # Signet manages the file (project `sextant`, a file target on this path),
     # mode 600, owned by the user the deploy runs as. It carries EXACTLY the
-    # envFigures keys: `environment:` above takes precedence over env_file, so a
+    # envFigures keys, plus the optional secret SEXTANT_PROFILE_KEY (SXT-66): `environment:` above takes precedence over env_file, so a
     # stray SEXTANT_SNAPSHOT_AT in it would be silently ignored, and any other key
-    # is a defect (deploy.yml checks the key set, names only, and its list moves
-    # with envFigures; SERV-368).
+    # is a defect (scripts/assert-sextant-env.sh, run by deploy.yml, checks the key set,
+    # names only, and its list moves with envFigures; SERV-368, SXT-97).
     #
     # The figures have NO default anywhere — not here, not in the image, not in
     # the code: sextant refuses to boot naming the variable (never a value) and

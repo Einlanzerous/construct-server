@@ -1,0 +1,27 @@
+name: Sextant env guard
+
+# SXT-97: the deploy guard for sextant.env, extracted to a script with cases. Narrow path filter; nothing here touches a host.
+
+on:
+  push:
+    paths:
+      - 'scripts/assert-sextant-env.sh'
+      - 'scripts/test/test-assert-sextant-env.sh'
+      - '.github/workflows/sextant-env-guard.yml'
+  pull_request:
+    paths:
+      - 'scripts/assert-sextant-env.sh'
+      - 'scripts/test/test-assert-sextant-env.sh'
+      - '.github/workflows/sextant-env-guard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The guard accepts the optional secret, rejects unknown keys and missing figures, and prints no value
+        run: ./scripts/test/test-assert-sextant-env.sh
