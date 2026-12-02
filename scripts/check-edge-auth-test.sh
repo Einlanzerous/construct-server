@@ -528,6 +528,26 @@ world; planted; subst docker-compose.yml "HEITAN_CF_ACCESS_AUD=" "HEITAN_CF_ACCE
 run_planted "heitan naming its own audience with the reader suffix -> red" 1 \
   "FAIL  heitan is deployed but carries no literal HEITAN_CF_ACCESS_AUD"
 
+# Sextant (SERV-412, SXT-100): sextant is the one reader for that backend (its MCP listener and
+# the API are one container). The shipped compose names no sextant URL, so each case plants it.
+SX_URL=$'      - HEITAN_BACKEND_SEXTANT_URL=http://sextant:4022/mcp\n'
+SX_AUD=$'      - SEXTANT_CF_ACCESS_GATEWAY_AUD='"$HT_AUD"$'\n'
+world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
+run_planted "real audience, a sextant URL, sextant does not read it -> red, naming the reader" 1 \
+  "FAIL  heitan forwards to sextant but sextant carries no CF_ACCESS_GATEWAY_AUD" \
+  "Set the gateway audience on sextant to HEITAN_CF_ACCESS_AUD ($HT_AUD)"
+
+world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
+subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"$SX_AUD"
+run_planted "a sextant URL and sextant reads heitan's audience -> green, four readers" 0 \
+  "ok    4 backend reader(s) accept heitan's own audience"
+
+world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
+subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"      - SEXTANT_CF_ACCESS_GATEWAY_AUD=$OTHER_AUD"$'\n'
+run_planted "sextant reads a different tag than heitan presents -> red, both shown" 1 \
+  "FAIL  sextant SEXTANT_CF_ACCESS_GATEWAY_AUD is not heitan's own audience (HEITAN_CF_ACCESS_AUD)" \
+  "sextant: $OTHER_AUD" "heitan: $HT_AUD"
+
 # A backend heitan is told about that this script has no readers for.
 world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "      - HEITAN_BACKEND_CHRONICLE_URL=http://chronicle-mcp:9/mcp"$'\n'"      - HEITAN_BACKEND_SWITCHYARD_URL="
 run_planted "a backend with no reader mapping (chronicle) -> red, saying where to add it" 1 \
