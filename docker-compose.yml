@@ -2827,20 +2827,21 @@ services:
   # nonroot): no shell, no wget, so the healthcheck below is the binary's own
   # `healthcheck` subcommand rather than a wget line. `serve` is a scheduler — one
   # snapshot a day at SEXTANT_SNAPSHOT_AT in SEXTANT_SNAPSHOT_TZ, catch-up on boot,
-  # a Postgres advisory lock so a hand `sextant run` cannot overlap it — plus a
-  # JSON-only HTTP surface: /healthz, /readyz, /status, /api/v1/digest. It talks
+  # a Postgres advisory lock so a hand `sextant run` cannot overlap it — plus an
+  # HTTP surface: the digest UI at / (embedded since 0.6.0, SXT-22/23/24) plus
+  # /healthz, /readyz, /status and /api/v1/digest. It talks
   # to the shared postgres, the estate ollama (one resident model, gemma4:31b, the
   # same GPU as everything else) and the public ATS job-board APIs outbound.
-  # On this box only /healthz probes talk to it: the delivery reconciler's, and
-  # Satlink's once its derivation reads the label below.
+  # Readers: the owner's LAN browser at imperial-construct:4015, plus the /healthz
+  # probes (the delivery reconciler's, and Satlink's via the label below).
   #
-  # NOT reachable from outside construct_net, by decision (SXT-1 api section): no
-  # `ports:`, no Traefik router, no routers.yml entry, no CF_ACCESS_AUD_MAP line.
-  # The digest is the owner's scored view of roles and E1 puts no per-user
-  # authorisation in front of it; the edge, Access and authorisation are E4's.
-  # `expose:` below is documentation, as it is on catenary — reachability between
-  # containers on construct_net does not depend on it — and publishing has to be a
-  # deliberate act rather than the absence of a deny rule.
+  # PUBLISHED ON THE LAN, by decision (SERV-408, 2026-12-01: every estate UI opens at
+  # imperial-construct:<port>). That widened SXT-1's construct_net-only decision.
+  # There is still no Traefik router, no routers.yml entry, no tunnel hostname and no
+  # CF_ACCESS_AUD_MAP line, so nothing reaches it from outside the LAN. The edge
+  # hostname behind owner-only Access is SXT-94, and it waits on SXT-95, which
+  # narrows the served digest to words before any wider audience. `expose:` below
+  # is documentation, as it is on catenary.
   #
   # Design of record: sextant's own deploy/README.md — decisions, deliberately NOT
   # a copy of this block (Catenary's pattern, for Catenary's reason: the second
@@ -2858,6 +2859,16 @@ services:
     # SEXTANT_PORT below.
     labels:
       construct.healthz-port: "4015"
+    # Published on all interfaces so the digest UI (sextant 0.6.0, SXT-22/23/24) opens
+    # from a LAN browser at http://imperial-construct:4015, as every estate UI does
+    # (SERV-408). Without it, the only way in was a tunnel to the container's IP, which
+    # changes on every redeploy. A literal like SEXTANT_PORT below, and the two must
+    # be equal. The web bundle holds no figure about one person: the image's web build
+    # defines none. What a LAN reader sees is the served digest, meaning posting
+    # ranges and comp verdict words. SXT-95 narrows that shape before any wider
+    # audience (the SXT-94 edge hostname, the SXT-100 MCP through Heitan).
+    ports:
+      - "4015:4015"
     environment:
       # 4015: the next free slot in the estate's 40xx block after trestle's 4014
       # (cf-access-guard holds 4020). `sextant healthcheck` reads the same variable,
