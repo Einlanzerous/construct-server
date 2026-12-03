@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck runner-node-path edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test runner-node-path edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -163,6 +163,13 @@ healthcheck-coverage-test:
 healthcheck-coverage-typecheck:
 	@npm ci --prefix tools/healthcheck-coverage --ignore-scripts --no-audit --no-fund --loglevel=error
 	@npm run --prefix tools/healthcheck-coverage --silent typecheck
+
+# SERV-413: type-check and tests for tools/promote-gate-app, which stores the promote-gate
+# GitHub App's variables in Signet. Run by promote-gate-app.yml; touches no GitHub or vault.
+promote-gate-app-test:
+	@npm ci --prefix tools/promote-gate-app --ignore-scripts --no-audit --no-fund --loglevel=error
+	@npm run --prefix tools/promote-gate-app --silent typecheck
+	@npm run --prefix tools/promote-gate-app --silent test
 
 # SERV-135: which node do the self-hosted runners run? Each runner's `.path` is
 # captured from the shell that ran config.sh, and an fnm shell writes a tmpfs

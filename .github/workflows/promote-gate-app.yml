@@ -1,0 +1,36 @@
+name: Promote Gate App
+
+# Type-check and tests for tools/promote-gate-app (SERV-413). The tool is run by hand; the
+# tests generate their own keys and call neither GitHub nor Signet.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/promote-gate-app/**'
+      - 'Makefile'
+      - '.github/workflows/promote-gate-app.yml'
+  push:
+    branches: ["main"]
+    paths:
+      - 'tools/promote-gate-app/**'
+      - 'Makefile'
+      - '.github/workflows/promote-gate-app.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Type-check and test the promote gate app tool
+        run: make promote-gate-app-test
