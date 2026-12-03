@@ -7,6 +7,7 @@ import {
   flattenPem,
   parseKey,
   pickInstallation,
+  requireOnRepo,
   secretValues,
   signetSteps,
 } from "../src/app.ts";
@@ -62,4 +63,11 @@ test("no secret value appears in a command line, and nothing delivers", () => {
   const argv = steps.map((s) => s.args.join(" "));
   assert.ok(!argv.join(" ").includes("PRIVATE KEY-----"));
   assert.ok(argv.filter((a) => a.startsWith("sync")).every((a) => a.endsWith("--check")));
+});
+
+test("an installation that leaves out this repository is refused", () => {
+  const installation = { id: 7, account: { login: "Einlanzerous" }, repository_selection: "selected" };
+  requireOnRepo(installation, { id: 7 });
+  assert.throws(() => requireOnRepo(installation, null), /does not include/);
+  assert.throws(() => requireOnRepo(installation, { id: 8 }), /does not include/);
 });

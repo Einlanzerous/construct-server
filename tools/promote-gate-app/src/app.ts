@@ -68,6 +68,13 @@ export function pickInstallation(installations: Installation[], wanted?: string)
   return only;
 }
 
+/** "selected" does not say which repositories: ask whether this one is among them. */
+export function requireOnRepo(installation: Installation, onRepo: { id: number } | null): void {
+  if (onRepo?.id !== installation.id) {
+    throw new Error(`installation ${installation.id} does not include ${OWNER}/${PROJECT}; add it`);
+  }
+}
+
 export type Step = { args: string[]; stdin?: string };
 
 export function secretValues(appId: string, installationId: string, pem: string) {

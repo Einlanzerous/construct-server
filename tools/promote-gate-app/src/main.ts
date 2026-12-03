@@ -6,11 +6,13 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   GH_SECRET,
+  OWNER,
   PROJECT,
   appJwt,
   appProblems,
   parseKey,
   pickInstallation,
+  requireOnRepo,
   secretValues,
   signetSteps,
   type App,
@@ -20,7 +22,9 @@ import {
 const USAGE =
   "usage: node src/main.ts --app-id <id> --pem <key.pem> [--installation-id <id>] [--apply]";
 
-async function github<T>(path: string, jwt: string): Promise<T> {
+async function github<T>(path: string, jwt: string): Promise<T>;
+async function github<T>(path: string, jwt: string, absent: null): Promise<T | null>;
+async function github<T>(path: string, jwt: string, absent?: null): Promise<T | null> {
   const res = await fetch(`https://api.github.com${path}`, {
     headers: {
       Authorization: `Bearer ${jwt}`,
@@ -29,6 +33,7 @@ async function github<T>(path: string, jwt: string): Promise<T> {
     },
     signal: AbortSignal.timeout(20_000),
   });
+  if (res.status === 404 && absent === null) return null;
   if (!res.ok) throw new Error(`GitHub answered ${res.status} to GET ${path}`);
   return (await res.json()) as T;
 }
@@ -56,6 +61,10 @@ async function main(): Promise<void> {
   const installation = pickInstallation(
     await github<Installation[]>("/app/installations", jwt),
     values["installation-id"],
+  );
+  requireOnRepo(
+    installation,
+    await github<{ id: number }>(`/repos/${OWNER}/${PROJECT}/installation`, jwt, null),
   );
   console.log(`App ${app.slug} (${appId}), installation ${installation.id}: key and settings OK`);
 
