@@ -981,6 +981,14 @@ services:
       # repo grant answers 404 rather than 403, the same shape that hid
       # EXTERNAL_REF_POLLER's missing scope for weeks.
       - PROMOTE_DISPATCH_TOKEN
+      # The GitHub App that lets Switchyard answer production-promote's protection rule
+      # (SWY-431 / SERV-413). Bare passthroughs for the reason above. Switchyard keeps the
+      # feature off while any of the three is unset. The key is stored as one line with
+      # literal \n between the PEM lines, which Switchyard turns back into newlines.
+      # tools/promote-gate-app provisions all three.
+      - GITHUB_APP_ID
+      - GITHUB_APP_PRIVATE_KEY
+      - GITHUB_APP_INSTALLATION_ID
     # Container-to-host bridge so the connector above can reach the Signet
     # daemon bound to 127.0.0.1:4010 on the host.
     extra_hosts:
