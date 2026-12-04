@@ -2846,16 +2846,21 @@ services:
   # /healthz, /readyz, /status and /api/v1/digest. It talks
   # to the shared postgres, the estate ollama (one resident model, gemma4:31b, the
   # same GPU as everything else) and the public ATS job-board APIs outbound.
-  # Readers: the owner's LAN browser at imperial-construct:4015, plus the /healthz
-  # probes (the delivery reconciler's, and Satlink's via the label below).
+  # Readers: the owner's LAN browser at imperial-construct:4015, the owner at
+  # https://sextant.zerogravity.industries (below), plus the /healthz probes (the
+  # delivery reconciler's, and Satlink's via the label below).
   #
   # PUBLISHED ON THE LAN, by decision (SERV-408, 2026-12-01: every estate UI opens at
   # imperial-construct:<port>). That widened SXT-1's construct_net-only decision.
-  # There is still no Traefik router, no routers.yml entry, no tunnel hostname and no
-  # CF_ACCESS_AUD_MAP line, so nothing reaches it from outside the LAN. The edge
-  # hostname behind owner-only Access is SXT-94, and it waits on SXT-95, which
-  # narrows the served digest to words before any wider audience. `expose:` below
-  # is documentation, as it is on catenary.
+  # `expose:` below is documentation, as it is on catenary.
+  #
+  # THE EDGE HOSTNAME (SXT-94 / SXT-105): https://sextant.zerogravity.industries, on the
+  # `internal` entrypoint with cf-access-jwt (routers.yml `sextant`) and its audience in
+  # cf-access-guard's CF_ACCESS_AUD_MAP. Owner only: the hand-made Access application's
+  # only policy is the reusable Self-Only. Identity is decided there and at the guard;
+  # sextant reads no Access variable for its UI (no allowlist, no email, no AUD), and
+  # its SEXTANT_CF_ACCESS_GATEWAY_AUD, if set, is heitan's and only for the MCP listener.
+  # It shipped after SXT-95 (0.7.0) narrowed the served digest to words.
   #
   # Design of record: sextant's own deploy/README.md — decisions, deliberately NOT
   # a copy of this block (Catenary's pattern, for Catenary's reason: the second
@@ -3383,7 +3388,7 @@ services:
       # and the routers agree, so they cannot drift apart silently.
       # SERV-268: the heitan entry must equal HEITAN_CF_ACCESS_AUD on the heitan service and
       # CF_ACCESS_GATEWAY_AUD on switchyard and switchyard-mcp (check-edge-auth 4 and 5c).
-      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c
+      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c
       # enforce | audit. `audit` logs the decision it WOULD have made and allows the
       # request anyway — it exists so the cutover could be rehearsed against real traffic
       # before three live routers went fail-closed at once, and it is not a steady state.

@@ -740,6 +740,22 @@ http:
       middlewares:
         - cf-access-jwt
 
+    # sextant (SXT-94 / SXT-105): the digest UI, owner only. `internal` ONLY, with
+    # cf-access-jwt: the guard is the only identity check, and sextant reads no Access
+    # variable for its UI (SXT-94 rev 3). WHO may reach it is the hand-made Access
+    # application, whose only policy is the reusable Self-Only (owner alone; Purser has no
+    # shape for it yet, SERV-410). DNS and the tunnel route are `purser provision-service
+    # --access none`. Non-GET requests are also refused at the origin unless same-origin
+    # (sextant 0.7.0, SXT-103). The LAN path, http://imperial-construct:4015 (SERV-408),
+    # does not pass through here and is unchanged.
+    sextant:
+      entryPoints:
+        - internal
+      rule: "Host(`sextant.zerogravity.industries`)"
+      service: sextant
+      middlewares:
+        - cf-access-jwt
+
     # THE SECOND EXEMPTION from origin auth (PCAD-5 / IDEA-22), whole-host where
     # the webhook's is exact-Path — so state plainly what that costs: everything
     # placard serves is reachable by anything that can reach the entrypoint.
@@ -878,6 +894,14 @@ http:
         # expand compose variables; it must equal HEITAN_PORT on the heitan service.
         servers:
           - url: "http://heitan:4021"
+
+    sextant:
+      loadBalancer:
+        # serve on :4015, the digest port. Literal because the file provider does not expand
+        # compose variables; it must equal SEXTANT_PORT on the sextant service. Never the MCP
+        # port: that listener is construct_net only, reached by heitan, with no router.
+        servers:
+          - url: "http://sextant:4015"
 
     chronicle:
       loadBalancer:
