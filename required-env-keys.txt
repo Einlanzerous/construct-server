@@ -140,6 +140,8 @@ COOK_BOOK_PORT
 
 # --- eidolon (EIDO-66): private ICS feed URLs, base64 of calendars.json ---
 EIDO_CALENDAR_FEEDS_B64
+# EIDO-79: the /ws bearer. Empty is not an error to eidolon, it serves /ws open.
+EIDO_WS_TOKEN
 
 # --- trestle (SERV-134 / SERV-206) ---
 # name=sha256hex,... consumer token hashes. A blank list means no consumer can
