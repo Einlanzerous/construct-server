@@ -1197,6 +1197,12 @@ services:
       # and heitan shows the commonplace bundle as `unavailable`. The path is part of the URL.
       - HEITAN_BACKEND_COMMONPLACE_URL=http://cook_book:4002/mcp
       #
+      # The Sextant backend (SXT-100, SERV-420): sextant's MCP listener on SEXTANT_MCP_PORT,
+      # container to container on construct_net, no router. sextant reads this gateway's
+      # audience as SEXTANT_CF_ACCESS_GATEWAY_AUD (check-edge-auth GW_READERS, SERV-412).
+      # Read-only: the sextant.read bundle (heitan 0.4.0, SERV-416). The path is part of the URL.
+      - HEITAN_BACKEND_SEXTANT_URL=http://sextant:4023/mcp
+      #
       # For a forwarded call to work, switchyard AND switchyard-mcp must accept this gateway's
       # audience: CF_ACCESS_GATEWAY_AUD on each (SERV-266, read from switchyard 4.59). A missing
       # or different reader 401s every forwarded call; check-edge-auth.sh 5c fails on it.
@@ -2913,6 +2919,16 @@ services:
       - SEXTANT_SNAPSHOT_TZ=America/Chicago
       - SEXTANT_LOG_LEVEL=info
       - SEXTANT_LOG_FORMAT=json
+      # The MCP listener (SXT-100, SERV-420): a second listener inside `serve`, on
+      # construct_net only — `expose:` below, no `ports:`, no Traefik router. Heitan
+      # is its only caller (HEITAN_BACKEND_SEXTANT_URL on heitan). The audience is
+      # HEITAN's, the same tag as HEITAN_CF_ACCESS_AUD: sextant reads the assertion
+      # heitan forwards, so check-edge-auth 5b/5c (GW_READERS "SEXTANT", SERV-412)
+      # holds the two equal. Unset the audience and the listener stays off; serve
+      # and the LAN digest on 4015 are unaffected. Never SEXTANT_PORT.
+      - SEXTANT_CF_ACCESS_GATEWAY_AUD=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6
+      - SEXTANT_CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - SEXTANT_MCP_PORT=4023
     # THE ONE env_file IN THIS STACK, and a new pattern here (SXT-1 Ruling 5), so
     # the reasoning is written out. The figures about one person — the comp floor,
     # the onsite premium, the manager comp gate — and the ratios sextant applies
@@ -2949,6 +2965,7 @@ services:
       - /home/magos/.config/sextant/sextant.env
     expose:
       - "4015"
+      - "4023"
     volumes:
       # The httpx response cache. Losable — a wrong choice costs re-fetches, not
       # data — and NOT backed up; everything sextant knows is in postgres, which
