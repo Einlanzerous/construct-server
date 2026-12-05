@@ -3158,8 +3158,9 @@ services:
   # The Go middleware that serves the SPA and the /ws front door. Reached ONLY
   # over the Tailnet: `tailscale serve --https=8443 http://127.0.0.1:8095` on the
   # host proxies to the loopback publish below. No Traefik router, no Access
-  # policy, no public path — the socket is unauthenticated until EIDO-29, which is
-  # exactly why it must stay off every edge.
+  # policy, no public path. /ws takes one shared bearer (EIDO-29, EIDO_WS_TOKEN
+  # below) that is served to anyone who can load the page, so it must stay off
+  # every edge.
   #
   # Inference is the estate's: the LLM is the `ollama` service above (OpenAI-
   # compatible /v1, same GPU as everything else — no second resident model).
@@ -3181,6 +3182,11 @@ services:
       # An empty token leaves STT disabled and the boot log says so.
       - EIDO_STT_URL=http://asr:4011
       - EIDO_STT_TOKEN=${EIDOLON_ASR_TOKEN}
+      # The /ws bearer (EIDO-29, wired by EIDO-79), Signet-rendered. The server
+      # templates it into index.html, so a page loaded before a token change is
+      # refused (401) until it is reloaded. Hex, base64url or alphanumeric only:
+      # a / or = stops the boot. Empty leaves /ws open and the boot log warns.
+      - EIDO_WS_TOKEN=${EIDO_WS_TOKEN}
       - EIDO_TTS_BIN=/opt/piper/piper
       - EIDO_TTS_VOICE=/opt/piper/${EIDO_TTS_VOICE_NAME:-en_US-libritts_r-medium.onnx}
       - EIDO_TTS_RATE=${EIDO_TTS_RATE:-0.9}
