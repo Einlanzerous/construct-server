@@ -28,9 +28,10 @@
 # prod project. Here it is, in this directory:
 #   docker compose up -d --force-recreate --no-deps <service>
 #
-# IMAGES follow :latest, not the digest pins CLAUDE.md asks of third-party images.
-# Adding the healthchecks did not change that. The probes need curl in the image, and
-# calibre's also needs ss, so run assert-healthy.sh after taking newer images.
+# IMAGES follow :latest, not the digest pins CLAUDE.md asks of third-party images, with one
+# exception: bindery is pinned by digest (SERV-425, see its block). Adding the healthchecks
+# did not change that. The probes need curl in the image, and calibre's also needs ss, so
+# run assert-healthy.sh after taking newer images.
 # =============================================================================
 
 services:
@@ -172,8 +173,14 @@ services:
   # completed-downloads dir (/data/usenet/complete) are set via the BINDERY_*
   # env below (not a UI field), so imports hardlink instantly. See README for
   # the run-as-user / config-ownership fix (Bindery ignores PUID/PGID).
+  #
+  # PINNED BY DIGEST (SERV-425, SERV-105 convention): this is the image that was running on
+  # 2026-12-06, revision 96b70c73 (about v1.28.2+2, built 2026-08-03). :latest is v1.54+,
+  # which skips automatic grabs for books whose author is unmonitored, and Lyceum's adds
+  # create unmonitored authors. Moving the pin is the upgrade, SERV-424: back up bindery.db
+  # first. The tag is only provenance; the digest is the pin.
   bindery:
-    image: ghcr.io/vavallee/bindery:latest
+    image: ghcr.io/vavallee/bindery:latest@sha256:63b2cd39a3a7fa5727a8afa5b3a5316c5718785d7d5f345206d27f4c16b21a5f   # rev 96b70c73
     container_name: bindery
     restart: unless-stopped
     # Bindery is a distroless-nonroot image and IGNORES PUID/PGID — it runs as
