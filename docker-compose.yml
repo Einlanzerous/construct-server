@@ -907,10 +907,14 @@ services:
       # must be live before the dispatcher's first `--live` night. AMBR-37 moves
       # the person/machine call into Amber and retires this list.
       #
+      # The docket author (SWY-610, SERV-448) is the third: its sessions run under
+      # `~/docket-author/work/` with prompts the lane wrote. Live before it is
+      # switched to `--live`.
+      #
       # Amber deliberately applies no default of its own — it does not know which
       # trees are people, and choosing for the caller is the judgement that
       # service does not make. Which is why this line has to exist HERE.
-      - AMBER_EXCLUDE_PROJECT_PREFIXES=${AMBER_EXCLUDE_PROJECT_PREFIXES:--home-magos-runners-,-home-magos-dispatch-work-}
+      - AMBER_EXCLUDE_PROJECT_PREFIXES=${AMBER_EXCLUDE_PROJECT_PREFIXES:--home-magos-runners-,-home-magos-dispatch-work-,-home-magos-docket-author-work-}
       # Promote dispatch credential (SERV-104 — SERV-78 piece 3). What lets
       # Switchyard's promote gate (SWY-188) trigger promote.yml over the API
       # instead of linking a human out to the Actions tab:
