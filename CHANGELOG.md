@@ -1,5 +1,47 @@
 # Changelog
 
+## [4.46.0](https://github.com/Einlanzerous/construct-server/compare/v4.45.0...v4.46.0) (2026-12-12)
+
+
+### Features
+
+* **architecture-maps:** ARCH_MAP_SLUG and ARCH_MAP_RESULT, the package skeleton and its test workflow (SERV-356) ([#326](https://github.com/Einlanzerous/construct-server/issues/326)) ([1fefbbf](https://github.com/Einlanzerous/construct-server/commit/1fefbbf3d200573ab6a60dc1fb187b9ee45d88ab))
+* **architecture-maps:** the drogue workflow template, estate-results docs and test (SERV-365) ([#331](https://github.com/Einlanzerous/construct-server/issues/331)) ([e74c6df](https://github.com/Einlanzerous/construct-server/commit/e74c6df06cab60aa5c76752867c8ada18a290280))
+* **architecture-maps:** the estate sweep behind the private destination lock (SERV-364) ([#330](https://github.com/Einlanzerous/construct-server/issues/330)) ([49937cf](https://github.com/Einlanzerous/construct-server/commit/49937cf3d235beb040062e2f1579bf02c0bfa99a))
+* **asr:** add Eidolon's ASR client token to the env manifest (SERV-372) ([#332](https://github.com/Einlanzerous/construct-server/issues/332)) ([5a193fd](https://github.com/Einlanzerous/construct-server/commit/5a193fd2de71181c915018d54fdf9d96ea1d484a))
+* **base-images:** shared publisher with per-name policy and destination lock (SERV-363) ([#328](https://github.com/Einlanzerous/construct-server/issues/328)) ([f669d28](https://github.com/Einlanzerous/construct-server/commit/f669d28ffa23a25a7da903f19a6f2c5deddb4580))
+* **catenary:** enable link previews (SERV-379) ([#342](https://github.com/Einlanzerous/construct-server/issues/342)) ([11a79a3](https://github.com/Einlanzerous/construct-server/commit/11a79a3c44cb3076132c0ecb7a9ad12d57bd6638))
+* **edge:** route codedrip.zerogravity.industries to the host process behind Access (DRIP-9) ([#355](https://github.com/Einlanzerous/construct-server/issues/355)) ([b816825](https://github.com/Einlanzerous/construct-server/commit/b816825f5798cd6e1712afdc1590566ab9468f07))
+* **eidolon:** move speech-to-text to the estate ASR and drop the whisper sidecar (SERV-372) ([#333](https://github.com/Einlanzerous/construct-server/issues/333)) ([8c4de1a](https://github.com/Einlanzerous/construct-server/commit/8c4de1a57a632679e4e29004b9d17fcab7d5206c))
+* **sextant:** edge hostname behind owner-only Access (SXT-105) ([#365](https://github.com/Einlanzerous/construct-server/issues/365)) ([bec1690](https://github.com/Einlanzerous/construct-server/commit/bec1690ac2ce880110b83c1a7bf9513dec446d1c))
+* **sextant:** MCP listener on construct_net and heitan's sextant backend (SERV-420) ([#364](https://github.com/Einlanzerous/construct-server/issues/364)) ([f945ef9](https://github.com/Einlanzerous/construct-server/commit/f945ef9305319a5f6d322a163c33e596fc2046b2))
+* **sextant:** publish port 4015 on the LAN for the digest UI (SERV-408) ([#360](https://github.com/Einlanzerous/construct-server/issues/360)) ([3257fe8](https://github.com/Einlanzerous/construct-server/commit/3257fe89e4d92e166b9d6f4e295762c0cf4f27fc))
+* **switchyard:** pass the promote-gate GitHub App variables through compose (SERV-413) ([#362](https://github.com/Einlanzerous/construct-server/issues/362)) ([8c3517a](https://github.com/Einlanzerous/construct-server/commit/8c3517abce85d512fc6dd2f08e864f783c3988fa))
+
+
+### Bug Fixes
+
+* **arcus:** point the compose healthcheck at /healthz (SATL-125) ([#343](https://github.com/Einlanzerous/construct-server/issues/343)) ([aae00d0](https://github.com/Einlanzerous/construct-server/commit/aae00d01684f378ca3a04a7c6a6d05912cd7822e))
+* **argosy-acquisition:** healthchecks for sonarr, radarr, prowlarr, sabnzbd and calibre (SATL-133) ([#354](https://github.com/Einlanzerous/construct-server/issues/354)) ([4916067](https://github.com/Einlanzerous/construct-server/commit/4916067e516c2f1c0e30c178941e2cb03efc748d))
+* **argosy-acquisition:** pin bindery by digest to the running image (SERV-425) ([#366](https://github.com/Einlanzerous/construct-server/issues/366)) ([34459d6](https://github.com/Einlanzerous/construct-server/commit/34459d623965c9352b1a43f86dc4b05619ba5192))
+* **catenary:** a 2 GiB memory ceiling and GOMEMLIMIT=1600MiB (SERV-375) ([#338](https://github.com/Einlanzerous/construct-server/issues/338)) ([a75bb33](https://github.com/Einlanzerous/construct-server/commit/a75bb3340115988346477787ff7768876ac0b725))
+* **compose:** healthchecks for postgres, traefik, crowdsec and ollama (SATL-134) ([#357](https://github.com/Einlanzerous/construct-server/issues/357)) ([e718397](https://github.com/Einlanzerous/construct-server/commit/e71839758c9a09d6b6df356895ef9ad7179dcf75))
+* **compose:** healthchecks for wiki, drydock-shell, copyparty and dozzle (SATL-132) ([#353](https://github.com/Einlanzerous/construct-server/issues/353)) ([e42c161](https://github.com/Einlanzerous/construct-server/commit/e42c16103c44e8ee541d2e297b36ffd468b8f44c))
+* **compose:** label the /healthz port on interlock-worker, sextant and cook_book (SATL-128) ([#349](https://github.com/Einlanzerous/construct-server/issues/349)) ([d3763e2](https://github.com/Einlanzerous/construct-server/commit/d3763e24f2d8e7ac01e4ad7dec26c5d1dab2240d))
+* **compose:** state why catenary-media-init has no healthcheck (SATL-137) ([#352](https://github.com/Einlanzerous/construct-server/issues/352)) ([53454a1](https://github.com/Einlanzerous/construct-server/commit/53454a1b08f4fa8b7a669b8a5903e0a91d17360d))
+* **cook_book:** add a compose healthcheck on /healthz (SATL-123) ([#348](https://github.com/Einlanzerous/construct-server/issues/348)) ([ac93d18](https://github.com/Einlanzerous/construct-server/commit/ac93d181c7580f1056624654c6b24b155c063792))
+* **deploy:** the sextant env guard accepts SEXTANT_PROFILE_KEY (SXT-97) ([#358](https://github.com/Einlanzerous/construct-server/issues/358)) ([13b9485](https://github.com/Einlanzerous/construct-server/commit/13b948588295eef20ed4dc129e885de8dda48599))
+* **deploy:** the sextant env guard drops the retired manager gate key (SERV-374) ([#337](https://github.com/Einlanzerous/construct-server/issues/337)) ([923a79f](https://github.com/Einlanzerous/construct-server/commit/923a79f01f356cc3e81d85b1f44217fb19a77c95))
+* **deploy:** the sextant env-file guard follows envFigures, six keys (SERV-368) ([#329](https://github.com/Einlanzerous/construct-server/issues/329)) ([bf67fb3](https://github.com/Einlanzerous/construct-server/commit/bf67fb384fd19973ef2d42b3bf33fc8b6717b094))
+* **dev:** healthchecks for lyceum-dev, purser-dev, traefik-dev and cloudflared-dev (SATL-131) ([#351](https://github.com/Einlanzerous/construct-server/issues/351)) ([25d43f9](https://github.com/Einlanzerous/construct-server/commit/25d43f9d7acc0e2a02af473ddde1cc35359d1c8d))
+* **edge:** fail check-edge-auth on a router naming no entryPoints (SERV-391) ([#359](https://github.com/Einlanzerous/construct-server/issues/359)) ([55dbab5](https://github.com/Einlanzerous/construct-server/commit/55dbab5fe28364d67f57f0da6723b537c7ee113f))
+* **eidolon:** require a bearer on the deployed /ws (EIDO-79) ([#363](https://github.com/Einlanzerous/construct-server/issues/363)) ([f176cc2](https://github.com/Einlanzerous/construct-server/commit/f176cc2be1411ac572e42c378f78efbbff498c5c))
+* **eidolon:** set the home time zone for the eidolon service (EIDO-75) ([#335](https://github.com/Einlanzerous/construct-server/issues/335)) ([cdb5674](https://github.com/Einlanzerous/construct-server/commit/cdb5674b4a2e574e718114b39d0f72a1dec8d53a))
+* **healthcheck-coverage:** report containers with no health state and no reason (SATL-130) ([#341](https://github.com/Einlanzerous/construct-server/issues/341)) ([8c43083](https://github.com/Einlanzerous/construct-server/commit/8c430837881dc3eb6db0928f9fb69c83ffdc1196))
+* **interlock:** point the web healthcheck at /healthz (SATL-124) ([#347](https://github.com/Einlanzerous/construct-server/issues/347)) ([8b2fec4](https://github.com/Einlanzerous/construct-server/commit/8b2fec4235e577406273da241cc4935e40daa104))
+* **semaphore:** remove the unused Semaphore service from the stack (SERV-394) ([#356](https://github.com/Einlanzerous/construct-server/issues/356)) ([ae4ba84](https://github.com/Einlanzerous/construct-server/commit/ae4ba845225e112da698accc1db59fc99c33b254))
+* **switchyard:** exclude the docket author's work root from the prompt instruments (SERV-448) ([#367](https://github.com/Einlanzerous/construct-server/issues/367)) ([db2d2b3](https://github.com/Einlanzerous/construct-server/commit/db2d2b3d18a0824835d1c8933a549090c794beb1))
+
 ## [4.45.0](https://github.com/Einlanzerous/construct-server/compare/v4.44.0...v4.45.0) (2026-11-26)
 
 
