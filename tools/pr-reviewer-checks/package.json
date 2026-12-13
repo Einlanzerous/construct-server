@@ -1,0 +1,22 @@
+{
+  "name": "@construct/pr-reviewer-checks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CI checks on the shared PR reviewer: what its Switchyard curl calls put on the wire, and where the Cloudflare Access secrets may be referenced (SERV-452). Node runs the TypeScript directly.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "check": "node src/check-secret-scope.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

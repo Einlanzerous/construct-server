@@ -23,8 +23,16 @@ name: PR Review (reusable)
 # and is why the reviewer itself lives in `.github/review-prompt.md` rather than
 # inline here — the prompt is the deliverable, the model behind it is config.
 #
-# Runs on the self-hosted runner so the reviewer sits on `construct_net` and can
-# reach Switchyard and Ollama directly, without negotiating the access edge.
+# Two modes, decided from where the job actually runs (`runner.environment`):
+#
+#   self-hosted    the default. Switchyard over localhost, the host's Claude Code.
+#   github-hosted  Switchyard over its public URL through Cloudflare Access (the
+#                  two optional cf_access_* secrets), Claude Code installed by
+#                  the action into the job's own VM. No host file survives the
+#                  job, so these reviews are absent from the CI spend figures.
+#
+# The CF secrets are referenced only by the two steps that call Switchyard;
+# `tools/pr-reviewer-checks/` fails CI if one appears anywhere else.
 #
 # Triggering is risk-based rather than uniform. Reviewing every push at every
 # depth is the expensive default; instead docs-only diffs are skipped, sensitive
@@ -133,11 +141,18 @@ on:
         default: medium
         type: string
       switchyard_url:
-        description: Switchyard is on the runner's host, so this is localhost by default.
-        default: http://localhost:4002
+        description: >-
+          Empty picks by mode: http://localhost:4002 on a self-hosted runner,
+          the public URL (behind Cloudflare Access) on a GitHub-hosted one. A
+          value here wins in both.
+        default: ''
         type: string
       runs_on:
-        description: Runner label. Must reach Switchyard, so a self-hosted runner on the host.
+        description: >-
+          Runner label. An empty value derives it from the calling repo's
+          visibility: private is self-hosted, public is ubuntu-latest. The
+          default is still self-hosted, so a caller that passes nothing stays
+          there.
         default: self-hosted
         type: string
       timeout_minutes:
@@ -183,6 +198,12 @@ on:
         required: true
       switchyard_token:
         required: true
+      # The Cloudflare Access service token. Needed only on a GitHub-hosted
+      # runner; a self-hosted run never sends it, passed or not.
+      cf_access_client_id:
+        required: false
+      cf_access_client_secret:
+        required: false
 
 # Declared here so a caller cannot forget them. A caller may narrow these but
 # not widen them — the calling workflow's own `permissions` is still the ceiling,
@@ -265,7 +286,7 @@ jobs:
        startsWith(github.event.comment.body, '@claude review') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
                 github.event.comment.author_association))
-    runs-on: ${{ inputs.runs_on }}
+    runs-on: ${{ inputs.runs_on || (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') }}
     timeout-minutes: 10
 
     # gh resolves the repository from --repo, then GH_REPO, then the working
@@ -1014,7 +1035,7 @@ jobs:
     # ever wanted in the list itself, a posted check run with `checks: write`
     # is the mechanism that can do it.
     name: review
-    runs-on: ${{ inputs.runs_on }}
+    runs-on: ${{ inputs.runs_on || (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
 
     env:
@@ -1084,8 +1105,12 @@ jobs:
       #
       # The verifier (verify.yml) carries a copy of this step: it runs the same
       # action on the same shared $HOME and was in the same race. Change both.
+      #
+      # Skipped on a GitHub-hosted runner: the output stays empty, so the action
+      # installs Claude Code itself. A one-job VM has no shared $HOME to race on.
       - name: Locate Claude Code
         id: claude
+        if: runner.environment != 'github-hosted'
         run: |
           set -euo pipefail
           BIN="$HOME/.local/bin/claude"
@@ -1148,10 +1173,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.triage.outputs.number }}
-          SWITCHYARD_URL: ${{ inputs.switchyard_url }}
+          RUNNER_MODE: ${{ runner.environment }}
+          SWITCHYARD_URL: ${{ inputs.switchyard_url || (runner.environment == 'github-hosted' && 'https://switchyard.zerogravity.industries' || 'http://localhost:4002') }}
           SWITCHYARD_TOKEN: ${{ secrets.switchyard_token }}
+          # Empty on a self-hosted runner, and curl drops a header with no value.
+          CF_ACCESS_CLIENT_ID: ${{ runner.environment == 'github-hosted' && secrets.cf_access_client_id || '' }}
+          CF_ACCESS_CLIENT_SECRET: ${{ runner.environment == 'github-hosted' && secrets.cf_access_client_secret || '' }}
         run: |
           set -euo pipefail
+          case "$SWITCHYARD_URL" in
+            http://localhost*|http://127.0.0.1*) ROUTE=localhost ;;
+            *) ROUTE=access ;;
+          esac
+          echo "::notice::reviewer mode: ${RUNNER_MODE}; Switchyard path: ${ROUTE}"
           TITLE=$(gh pr view "$PR_NUMBER" --json title --jq .title)
           BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq .headRefName)
 
@@ -1187,6 +1221,8 @@ jobs:
             # here — that appended a second one and reported status 000000.
             STATUS=$(curl -s -o /dev/null -m 10 -w '%{http_code}' \
                        -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
+                       -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+                       -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
                        "$SWITCHYARD_URL/v1/tickets/$KEY" 2>/dev/null) || true
             [ -n "$STATUS" ] || STATUS=000
             case "$STATUS" in
@@ -1472,17 +1508,21 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.triage.outputs.number }}
           TICKET_KEY: ${{ steps.ticket.outputs.key }}
-          # Switchyard is on this host, so the reviewer reads tickets over
-          # localhost rather than negotiating the Cloudflare Access edge. The
-          # token is scoped tickets:read + comments:write — deliberately not
-          # tickets:write, so a reviewer cannot transition or edit what it reads.
-          SWITCHYARD_URL: ${{ inputs.switchyard_url }}
+          # Self-hosted reads tickets over localhost; GitHub-hosted goes through
+          # Cloudflare Access with the two CF variables. The same four lines as
+          # "Resolve the Switchyard ticket". The Switchyard token is scoped
+          # tickets:read + comments:write — deliberately not tickets:write, so a
+          # reviewer cannot transition or edit what it reads.
+          SWITCHYARD_URL: ${{ inputs.switchyard_url || (runner.environment == 'github-hosted' && 'https://switchyard.zerogravity.industries' || 'http://localhost:4002') }}
           SWITCHYARD_TOKEN: ${{ secrets.switchyard_token }}
+          CF_ACCESS_CLIENT_ID: ${{ runner.environment == 'github-hosted' && secrets.cf_access_client_id || '' }}
+          CF_ACCESS_CLIENT_SECRET: ${{ runner.environment == 'github-hosted' && secrets.cf_access_client_secret || '' }}
         with:
           claude_code_oauth_token: ${{ secrets.claude_code_oauth_token }}
           github_token: ${{ github.token }}
           # The binary already on the box, asserted by "Locate Claude Code" above.
-          # Set, the action installs nothing — see that step (SERV-114).
+          # Set, the action installs nothing — see that step (SERV-114). Empty on
+          # a GitHub-hosted runner, where the action installs its own.
           path_to_claude_code_executable: ${{ steps.claude.outputs.path }}
           prompt: ${{ steps.prompt.outputs.text }}
           # Tools must be granted explicitly: the first run denied 17 calls and

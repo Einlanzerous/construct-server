@@ -102,6 +102,8 @@ is the specification the diff is answerable to — read it before the code:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
+  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
   "$SWITCHYARD_URL/v1/tickets/$TICKET_KEY"
 ```
 
@@ -204,6 +206,8 @@ follow-up.
 ```bash
 curl -sf -X POST -m 15 \
   -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
+  -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
   -H 'Content-Type: application/json' \
   "$SWITCHYARD_URL/v1/tickets/$TICKET_KEY/comments" \
   -d "$(jq -n --arg b "$(cat "$RUNNER_TEMP/ticket-comment.md")" '{body: $b}')"
