@@ -167,6 +167,10 @@ SATLINK_PRACTICES_GH_TOKEN
 # (scripts/satlink-tokens.sh). Both were in the vault and synced before this line landed.
 SATLINK_ARGOSY_TOKEN
 SATLINK_LYCEUM_TOKEN
+# SATL-39: the Catenary bot token and the handle it posts to. Losing either silently stops
+# alerts, which nothing else would notice. Vault first (ORDER OF OPERATIONS above).
+SATLINK_CATENARY_BOT_TOKEN
+SATLINK_ALERT_HANDLE
 
 # --- genzo and trestle-genzo (GENZO-8) ---
 # Vault first (see the ORDER OF OPERATIONS above): until `signet sync` has run and

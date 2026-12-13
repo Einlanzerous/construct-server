@@ -3092,6 +3092,14 @@ services:
       - LYCEUM_URL=http://lyceum:4005
       - LYCEUM_ALLOW_HTTP_HOST=lyceum
       - SATLINK_LYCEUM_TOKEN=${SATLINK_LYCEUM_TOKEN}
+      # Alert posts (SATL-39): Satlink's one Catenary bot writes to its direct conversation with
+      # the one person SATLINK_ALERT_HANDLE names (vault: this repo is public). Cleartext http
+      # for exactly the host named, as above. A blank token or handle leaves the `alerts` task
+      # `unavailable` and nothing else; a Satlink release without the task ignores all four.
+      - CATENARY_URL=http://catenary:4012
+      - CATENARY_ALLOW_HTTP_HOST=catenary
+      - SATLINK_CATENARY_BOT_TOKEN=${SATLINK_CATENARY_BOT_TOKEN}
+      - CATENARY_ALERT_HANDLE=${SATLINK_ALERT_HANDLE}
       # The traefik_access_logs volume, mounted read-only below. The rotated file is
       # left to its default of <path>.1.
       - TRAEFIK_ACCESS_LOG_PATH=/var/log/traefik/access.log
