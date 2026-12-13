@@ -33,8 +33,9 @@ permissions:
 
 jobs:
   pr-review:
-    uses: ./.github/workflows/pr-review-reusable.yml
+    uses: Einlanzerous/construct-server/.github/workflows/pr-review-reusable.yml@602577cad70add316c5b45f9f715475cf8f8e19b
     with:
+      prompt_ref: 67b1fa51a0d8d61a839be4d5d9cbe5ebc90fe7c4
       # NO prompt_ref HERE, and it is not an omission. It defaults to `main`,
       # which is what keeps a pull request from rewriting the reviewer's own
       # instructions — `review-prompt.md` is not on claude-code-action's restore
