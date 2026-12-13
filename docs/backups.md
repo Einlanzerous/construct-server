@@ -1,6 +1,6 @@
 # Postgres backups (SERV-43)
 
-Design of record for the nightly Postgres backup pipeline. Read this before
+Design of record for the nightly backup pipeline: Postgres, and since SERV-254 the Docker volumes listed in `BACKUP_VOLUMES`. Read this before
 changing `scripts/backup-nightly.sh`, `config/backup/backup.conf`, or anything
 that consumes `/var/lib/construct-backup/state.json`.
 
@@ -81,6 +81,25 @@ narrows what gets backed up.
 `postgres` (the maintenance database) is included in both floors deliberately
 — dumping it costs nothing, and it keeps the floor's rule simple: every real,
 non-scratch database, full stop.
+
+## Docker volumes (SERV-254)
+
+One volume is backed up: `construct-server_catenary_media`, Catenary's uploaded chat media, which is not in Postgres. It is configured in `BACKUP_VOLUMES` as `volume-name:label:gid` and snapshotted under the tag `catenary-media`.
+
+**Ordering: the database first, then the media.** The volume stage runs after every cluster has been dumped and snapshotted, and its label is appended last to the fan-out, so the hub takes the media snapshot after the database snapshot and each destination receives them in that order. A restored message row therefore never points at a blob the paired media snapshot lacks. This rests on blobs only being added between the two snapshots. Catenary deletes none today; its garbage collection (CANT-307) is specified to delete only unreferenced blobs past a grace period of hours, far longer than the gap.
+
+**To restore, pair a database snapshot with the first `catenary-media` snapshot taken after it**, never an earlier one. If a night's volume stage failed, that night has a database snapshot and no media snapshot of its own, and the next good one is the pair.
+
+How the stage reads the volume:
+
+- The volume is mounted **read-only**, into the media backup's container only.
+- Catenary writes files `0640` and directories `0750` as `65534:65534`. restic keeps running as the job's own user, so the hub stays owned by it, with group `65534` added (`--group-add`). Checked with the pinned image on a scratch volume with those modes: the backup reads every blob with the group, and exits 3 without it.
+- `tmp/` is excluded. It holds uploads in flight, `0600`, which the job cannot read and no row names.
+- `docker run -v` creates a missing named volume, so the job asks `docker volume inspect` first. A missing volume is a failure, not an empty snapshot. A volume that exists but has been emptied is **not** detected.
+
+**A failed volume stage does not stop the database fan-out.** A missing volume, any non-zero restic exit (including 3, a partial snapshot) or a timeout leaves the label out of tonight's copy, records it in `state.json` as `failed_volumes` (shown by `make backup-status`), and the run exits non-zero after fan-out. This differs from a cluster's hub backup, which ends the run; a hub that is itself broken still ends it at the retention step. On exit 3 restic has saved a snapshot that lacks files, so the job re-tags it `catenary-media-partial`: no `copy` carries it and the pairing rule above does not see it. If the re-tag itself fails, the log says not to restore from that night's snapshot. Each restic call in the stage is bounded by `BACKUP_VOLUME_TIMEOUT_SEC` (300s), inside the hub term of the unit's budget below.
+
+A restore writes the files back with `restic restore` from the hub or the destination. `catenary-media-init` re-owns the whole volume to `65534:65534` on every `up`. A blob's file name is the SHA-256 of its contents, so `sha256sum` checks a restored file without the database (CANT-50 is the drill, not yet run).
 
 ## Dump shape
 
@@ -384,7 +403,7 @@ TimeoutStartSec ≥ preflight max (BACKUP_PREFLIGHT_MAX_SEC)
 | Term | Seconds | Basis |
 |---|---|---|
 | preflight max | 1200 | `BACKUP_PREFLIGHT_MAX_SEC` |
-| hub duration | 600 | measured ~16s for both clusters on 2026-09-26 at ~818 MiB combined, no destination configured — >20x headroom for data growth |
+| hub duration | 600 | measured ~16s for both clusters on 2026-09-26 at ~818 MiB combined, no destination configured — >20x headroom for data growth. Since SERV-254 it also holds the volume stage (each call bounded by `BACKUP_VOLUME_TIMEOUT_SEC`=300), and the weekly check and monthly read-data pass read the media blobs too (6.5 MiB on 2026-12-13); T39 does not measure either |
 | destinations | 600 | 1 destination × `BACKUP_DEST_BUDGET_SEC=600`. Enforced by the script, so this term is exact rather than an allowance: nightly copies take seconds, and the two-night backfill of 2026-10-04 took 5s |
 | margin | 300 | also absorbs the few seconds of container start and `docker rm` around each call, which the deadline does not count |
 | **total** | **2700** | |
@@ -789,9 +808,9 @@ suite covers only `verify-destination`'s argument validation and lock
 exclusion (T23–T25) — never the real network calls that prove append-only
 itself, deliberately (see that file's header).
 
-## Not covered: Docker volumes (SERV-244)
+## Not covered
 
-This pipeline backs up Postgres and nothing else. There is no list of sources to add a path to: the run is `dump_cluster` then `hub_backup_cluster` per entry in `BACKUP_CLUSTERS`, each snapshot tagged with its cluster label, then `restic copy --tag <label>` to each destination. A restic container only ever sees `$BACKUP_DATA_DIR`. So the `catenary_media` volume (uploaded chat media, which is not in Postgres) is **not backed up**, and adding it is a new stage in `backup-nightly.sh` rather than a config line. Its ordering requirement is that the media snapshot is taken *after* the database dump, so a restored message row never points at a blob the media snapshot lacks (blobs are only ever added between the two). In this script that holds by construction if the stage runs after the cluster loop and its label is appended last to `all_labels`. It is tracked on SERV-244.
+Only the Postgres clusters and the volumes named in `BACKUP_VOLUMES` are backed up. Every other Docker volume and host bind is not.
 
 **Genzo's photo library is NOT backed up off-box — deliberately, for now (GENZO-8).** The
 originals live in `trestle-genzo`'s data directory, a host bind at
@@ -802,7 +821,7 @@ nightly with the rest of the shared cluster — so a restore today brings back a
 can name blobs no longer present. The inbox (`<root>/inbox`) is a second copy of each
 original only until it is cleared, and it sits on the same disk, so it is not a backup
 either, and `<root>/derive-tmp` (the derivative worker's scratch) is disposable and never needs a copy. A Trestle data directory is backed up by a `tar` of it (Trestle's README); the
-ordering rule is the catenary one above — snapshot the blobs *after* the catalog dump.
+ordering rule is the catenary one ("Docker volumes", above): snapshot the blobs *after* the catalog dump.
 
 ## Not yet in this file
 

@@ -3618,8 +3618,9 @@ volumes:
   # arcus's SQLite and stored renders (SERV-279): a taste profile that is slow
   # to rebuild, but not backed up yet — see docs/backups.md.
   arcus_data:
-  # Catenary's uploaded chat media (SERV-244): NOT in Postgres, so not in the nightly
-  # dump. Not backed up yet — see docs/backups.md.
+  # Catenary's uploaded chat media (SERV-244): NOT in Postgres, so not in the dumps.
+  # construct-backup snapshots this volume after them, by its real name
+  # (BACKUP_VOLUMES in config/backup/backup.conf, SERV-254; docs/backups.md).
   catenary_media:
   # sextant's httpx response cache (SERV-242): losable, not backed up.
   sextant_cache:

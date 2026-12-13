@@ -2,8 +2,8 @@
 # backup-nightly.sh — Nightly Postgres backup producer (SERV-43).
 #
 # Dumps every configured cluster's non-template databases plus globals, snapshots
-# them into a local restic hub on /data, retains and integrity-checks the hub, and
-# fans out to append-only destinations via `restic copy`. Design of record and the
+# them into a local restic hub on /data, then snapshots the configured Docker
+# volumes (SERV-254), retains and integrity-checks the hub, and fans out to append-only destinations via `restic copy`. Design of record and the
 # reasoning behind every choice below: docs/backups.md.
 #
 # Usage:
@@ -46,6 +46,8 @@ die()  { err "backup-nightly: $*"; exit 1; }
 # ─── config + credentials ───────────────────────────────────────────────────
 
 [ -f "$BACKUP_CONF" ] || die "no config at $BACKUP_CONF"
+BACKUP_VOLUMES=()
+BACKUP_VOLUME_EXCLUDES=()
 # shellcheck disable=SC1090
 . "$BACKUP_CONF"
 
@@ -285,6 +287,9 @@ staging_setup() {
 
 RESTIC_CONTAINER_NAME="backup-nightly-restic"
 RESTIC_CHILD_PID=""
+# Extra `docker run` flags for one call — only the volume stage sets it (with a
+# `local` of the same name), so no other restic container sees a volume.
+RESTIC_EXTRA_DOCKER_FLAGS=()
 
 # run_restic <restic args...> — env vars the caller already exported
 # (RESTIC_REPOSITORY, RESTIC_PASSWORD, etc.) are inherited by `docker run`
@@ -333,6 +338,7 @@ run_restic() {
       --user "$(id -u):$(id -g)" \
       -e HOME="$BACKUP_DATA_DIR" \
       -v "$BACKUP_DATA_DIR:$BACKUP_DATA_DIR" \
+      "${RESTIC_EXTRA_DOCKER_FLAGS[@]}" \
       "${env_flags[@]}" \
       "$RESTIC_IMAGE" "$@" &
   RESTIC_CHILD_PID=$!
@@ -533,6 +539,106 @@ hub_integrity() {
       die "monthly read-data-subset check (slice ${cursor}/12) failed — refusing to continue"
     fi
   fi
+}
+
+# ─── volumes (SERV-254) ──────────────────────────────────────────────────────
+#
+# Files that live in a Docker volume rather than in Postgres. Runs AFTER every
+# cluster's dump and hub snapshot, never before: blobs are only ever added, so a
+# snapshot taken later than the dump holds every blob the dumped rows name.
+#
+# Unlike a cluster's hub backup, a failure here does not end the run. The dumps
+# are already in the hub, and an unreadable file in a volume must not stop them
+# reaching the destinations (SERV-245's lesson). The volume's label is left out of
+# tonight's fan-out and the run exits non-zero at the end. A hub that is actually
+# broken still stops the run at hub_retain, which follows.
+
+BACKED_UP_VOLUMES=()   # labels to fan out, after every cluster label
+FAILED_VOLUMES=()      # "label (reason)"
+
+# Static config, so a bad entry fails before anything is dumped.
+preflight_volumes() {
+  local entry volume label gid extra cluster
+  for entry in "${BACKUP_VOLUMES[@]}"; do
+    IFS=: read -r volume label gid extra <<<"$entry"
+    # A name with a slash would make `-v` bind-mount a host path instead.
+    [[ "$volume" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]+$ && "$label" =~ ^[A-Za-z0-9_-]+$ && "$gid" =~ ^[0-9]+$ && -z "$extra" ]] \
+      || die "BACKUP_VOLUMES entry '$entry' is not volume-name:label:gid"
+    for cluster in "${BACKUP_CLUSTERS[@]}"; do
+      [ "${cluster#*:}" != "$label" ] \
+        || die "BACKUP_VOLUMES label '$label' is also a cluster label — retention and copy are keyed on it"
+    done
+  done
+  if [ "${#BACKUP_VOLUMES[@]}" -gt 0 ]; then
+    [[ "${BACKUP_VOLUME_TIMEOUT_SEC:-}" =~ ^[1-9][0-9]*$ ]] \
+      || die "BACKUP_VOLUME_TIMEOUT_SEC is unset, empty or not a positive integer ('${BACKUP_VOLUME_TIMEOUT_SEC:-}')"
+  fi
+}
+
+volume_failed() { # <label> <reason>
+  err "volume '$1' NOT backed up: $2"
+  FAILED_VOLUMES+=("$1 ($2)")
+}
+
+latest_volume_snapshot() { # <label>
+  RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
+    RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
+    run_restic snapshots --tag "$1" --json 2>/dev/null | jq -r 'sort_by(.time) | last | .id // empty'
+}
+
+# retag_partial <label> — restic's exit 3 means it SAVED a snapshot that lacks
+# files. Left under the label, a later night's `copy --tag` would ship it and a
+# restore could pick it, so it moves to <label>-partial, which nothing copies.
+retag_partial() {
+  local label="$1" id
+  id="$(latest_volume_snapshot "$label")" || id=""
+  if [ -n "$id" ] && RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
+       RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
+       run_restic tag --set "$label-partial" "$id"; then
+    err "volume '$label': partial snapshot ${id:0:8} re-tagged '$label-partial'"
+  else
+    err "volume '$label': could NOT re-tag the partial snapshot — do not restore from tonight's '$label' snapshot"
+  fi
+}
+
+# hub_backup_volume <volume> <label> <gid> — <gid> is the group that can read the
+# volume's files. It is added to restic's otherwise unchanged user, so the hub
+# stays owned by whoever runs this script.
+hub_backup_volume() {
+  local volume="$1" label="$2" gid="$3" mount="/volumes/$2" rc=0 pattern id
+  # `docker run -v` CREATES a named volume that does not exist, so without this
+  # a renamed or removed volume would snapshot as an empty, successful backup.
+  if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+    volume_failed "$label" "docker volume '$volume' does not exist"
+    return 0
+  fi
+
+  local -a excludes=()
+  for pattern in "${BACKUP_VOLUME_EXCLUDES[@]}"; do
+    excludes+=("--exclude" "$mount/$pattern")
+  done
+
+  local -a RESTIC_EXTRA_DOCKER_FLAGS=(-v "$volume:$mount:ro" --group-add "$gid")
+  RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
+    RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
+    run_restic backup --tag "$label" "${excludes[@]}" "$mount" || rc=$?
+  RESTIC_EXTRA_DOCKER_FLAGS=()
+  # Any non-zero, including restic's 3 ("some files could not be read", which
+  # still writes a snapshot): a partial snapshot is not tonight's backup.
+  if [ "$rc" -ne 0 ]; then
+    volume_failed "$label" "restic backup exited $rc"
+    [ "$rc" -eq 3 ] && retag_partial "$label"
+    return 0
+  fi
+
+  id="$(latest_volume_snapshot "$label")" || id=""
+  if [ -z "$id" ]; then
+    volume_failed "$label" "no snapshot is findable after the backup"
+    return 0
+  fi
+  HUB_SNAPSHOT_ID["$label"]="$id"
+  BACKED_UP_VOLUMES+=("$label")
+  err "volume '$label': snapshot ${id:0:8} of '$volume'"
 }
 
 # ─── fan-out ─────────────────────────────────────────────────────────────────
@@ -903,6 +1009,7 @@ cmd_run() {
   [ -n "${RESTIC_PASSWORD_HUB:-}" ] || die "RESTIC_PASSWORD_HUB is empty/unset — refusing to run"
 
   preflight_dest_bounds
+  preflight_volumes
   preflight_static
 
   # The lock is taken BEFORE anything that touches state.json or staging —
@@ -951,16 +1058,27 @@ cmd_run() {
     hub_backup_cluster "$label"
   done
 
+  # After the whole cluster loop — see the volumes section for why.
+  local volume gid
+  for entry in "${BACKUP_VOLUMES[@]}"; do
+    IFS=: read -r volume label gid <<<"$entry"
+    hub_backup_volume "$volume" "$label" "$gid"
+  done
+  state_update ".failed_volumes = $(print_lines "${FAILED_VOLUMES[@]}" | jq -R . | jq -sc .)"
+
   hub_retain
   hub_integrity
 
-  # Every backed-up cluster's label, passed to each destination as a whole
+  # Every backed-up label, passed to each destination as a whole
   # so one destination gets one attempt and one miss/success per NIGHT —
   # never one per (cluster × destination) pair. See fanout_destination.
   local -a all_labels=()
   for entry in "${ACTIVE_CLUSTERS[@]}"; do
     all_labels+=("${entry#*:}")
   done
+  # Volumes LAST: a destination takes the night's dumps and then the volume
+  # snapshot, the same order the hub took them.
+  all_labels+=("${BACKED_UP_VOLUMES[@]}")
   local dest
   for dest in "${BACKUP_DESTINATIONS[@]}"; do
     [ -z "$dest" ] && continue
@@ -972,6 +1090,9 @@ cmd_run() {
   fi
   if [ "${#UNAVAILABLE_CLUSTERS[@]}" -gt 0 ]; then
     die "backed up the available clusters, but these were skipped: ${UNAVAILABLE_CLUSTERS[*]}"
+  fi
+  if [ "${#FAILED_VOLUMES[@]}" -gt 0 ]; then
+    die "the databases were backed up, but these volumes were not: ${FAILED_VOLUMES[*]}"
   fi
   if [ "$ANY_THRESHOLD_TRIPPED" -eq 1 ]; then
     die "a destination crossed its consecutive-miss threshold"
