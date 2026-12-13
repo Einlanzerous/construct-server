@@ -3062,14 +3062,13 @@ services:
       # like sextant's. A password with @ / # ? % would misparse here; see .env.example.
       - DATABASE_URL=postgres://satlink:${SATLINK_DB_PASSWORD}@postgres:5432/satlink?sslmode=disable
       # Cloudflare Access origin check (SATL-16): the app verifies the Access assertion
-      # itself, so a construct_net neighbour cannot read it. All three are REQUIRED and a
-      # blank one fails boot. Team domain and AUD are public identifiers, tracked like the
-      # other services'; the allowlist is the owner's address and comes from Signet, never
-      # a literal in this public file. The AUD must equal this host's CF_ACCESS_AUD_MAP
-      # entry on cf-access-guard (check-edge-auth.sh asserts it): change both together.
+      # itself, so a construct_net neighbour cannot read it. Both are REQUIRED and a blank
+      # one fails boot. Team domain and AUD are public identifiers, tracked like the other
+      # services'. Who may read the dashboard is the Access application's policy (SATL-173).
+      # The AUD must equal this host's CF_ACCESS_AUD_MAP entry on cf-access-guard
+      # (check-edge-auth.sh asserts it): change both together.
       - CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       - CF_ACCESS_AUD=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3
-      - ACCESS_ALLOWED_EMAILS=${SATLINK_ACCESS_ALLOWED_EMAILS}
       # A pg_read_all_stats-only role, never the DATABASE_URL credential (the narrowest role
       # the collector's own check accepts; pg_monitor is wider and needs a recorded reason;
       # docs/collectors/postgres.md).
