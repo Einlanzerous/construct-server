@@ -203,6 +203,11 @@ case "$1" in
         [ "${MOCK_HUB_BACKUP_FAIL:-0}" = "1" ] && exit 1
         exit 0
         ;;
+      tag)
+        [ "${MOCK_TAG_FAIL:-0}" = "1" ] && exit 1
+        [ -n "${MOCK_LOG:-}" ] && echo "tag-call ${restic_args[*]}" >>"$MOCK_LOG"
+        exit 0
+        ;;
       forget)
         [ "${MOCK_HUB_FORGET_FAIL:-0}" = "1" ] && exit 1
         exit 0

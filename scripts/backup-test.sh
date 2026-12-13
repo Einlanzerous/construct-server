@@ -1040,10 +1040,26 @@ assert_eq "both clusters still copied" "$(mock_count 'run copy dest')" "2"
 assert_eq "the partial volume snapshot is not copied" "$(mock_count 'run copy dest tag=media')" "0"
 assert_ne "the dumps reached the destination" "$(state_get '.destinations.desk.last_success_at')" "null"
 assert_eq "state records the failed volume" "$(state_get '.failed_volumes | length')" "1"
+assert_eq "the partial snapshot is moved out of the label" \
+  "$(mock_count 'tag-call tag --set media-partial hub-media-snapshot')" "1"
 unset MOCK_VOLUME_BACKUP_EXIT
 rc=0; run_backup || rc=$?
 assert_status "the next good night succeeds" 0 "$rc"
 assert_eq "and clears the record" "$(state_get '.failed_volumes | length')" "0"
+volume_teardown
+
+head_ "T42b: only exit 3 re-tags (nothing else saved a snapshot), and a failed re-tag says so"
+volume_setup
+export MOCK_VOLUME_BACKUP_EXIT=1
+rc=0; run_backup || rc=$?
+assert_status "exit 1: run fails" 1 "$rc"
+assert_eq "exit 1: nothing re-tagged (the latest snapshot is a good one)" "$(mock_count 'tag-call ')" "0"
+export MOCK_VOLUME_BACKUP_EXIT=3 MOCK_TAG_FAIL=1
+rc=0; run_backup || rc=$?
+assert_status "failed re-tag: run fails" 1 "$rc"
+grep -q "could NOT re-tag the partial snapshot" "$SCRATCH/log" && ok "log says which snapshot not to trust" || bad "log says which snapshot not to trust"
+assert_eq "failed re-tag: still not copied" "$(mock_count 'run copy dest tag=media')" "0"
+unset MOCK_VOLUME_BACKUP_EXIT MOCK_TAG_FAIL
 volume_teardown
 
 head_ "T43: a volume that does not exist is a failure, never an empty snapshot"

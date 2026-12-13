@@ -580,6 +580,27 @@ volume_failed() { # <label> <reason>
   FAILED_VOLUMES+=("$1 ($2)")
 }
 
+latest_volume_snapshot() { # <label>
+  RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
+    RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
+    run_restic snapshots --tag "$1" --json 2>/dev/null | jq -r 'sort_by(.time) | last | .id // empty'
+}
+
+# retag_partial <label> — restic's exit 3 means it SAVED a snapshot that lacks
+# files. Left under the label, a later night's `copy --tag` would ship it and a
+# restore could pick it, so it moves to <label>-partial, which nothing copies.
+retag_partial() {
+  local label="$1" id
+  id="$(latest_volume_snapshot "$label")" || id=""
+  if [ -n "$id" ] && RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
+       RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
+       run_restic tag --set "$label-partial" "$id"; then
+    err "volume '$label': partial snapshot ${id:0:8} re-tagged '$label-partial'"
+  else
+    err "volume '$label': could NOT re-tag the partial snapshot — do not restore from tonight's '$label' snapshot"
+  fi
+}
+
 # hub_backup_volume <volume> <label> <gid> — <gid> is the group that can read the
 # volume's files. It is added to restic's otherwise unchanged user, so the hub
 # stays owned by whoever runs this script.
@@ -606,12 +627,11 @@ hub_backup_volume() {
   # still writes a snapshot): a partial snapshot is not tonight's backup.
   if [ "$rc" -ne 0 ]; then
     volume_failed "$label" "restic backup exited $rc"
+    [ "$rc" -eq 3 ] && retag_partial "$label"
     return 0
   fi
 
-  id="$(RESTIC_CALL_TIMEOUT_SEC="$BACKUP_VOLUME_TIMEOUT_SEC" \
-    RESTIC_REPOSITORY="$HUB_REPO" RESTIC_PASSWORD="${RESTIC_PASSWORD_HUB:-}" \
-    run_restic snapshots --tag "$label" --json 2>/dev/null | jq -r 'sort_by(.time) | last | .id // empty')" || id=""
+  id="$(latest_volume_snapshot "$label")" || id=""
   if [ -z "$id" ]; then
     volume_failed "$label" "no snapshot is findable after the backup"
     return 0

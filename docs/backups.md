@@ -97,7 +97,7 @@ How the stage reads the volume:
 - `tmp/` is excluded. It holds uploads in flight, `0600`, which the job cannot read and no row names.
 - `docker run -v` creates a missing named volume, so the job asks `docker volume inspect` first. A missing volume is a failure, not an empty snapshot. A volume that exists but has been emptied is **not** detected.
 
-**A failed volume stage does not stop the database fan-out.** A missing volume, any non-zero restic exit (including 3, a partial snapshot) or a timeout leaves the label out of tonight's copy, records it in `state.json` as `failed_volumes` (shown by `make backup-status`), and the run exits non-zero after fan-out. This differs from a cluster's hub backup, which ends the run; a hub that is itself broken still ends it at the retention step. A partial snapshot stays in the hub under the tag, and a later night's `copy --tag` carries it to the destination with the rest, so read `restic snapshots` with that in mind. Each restic call in the stage is bounded by `BACKUP_VOLUME_TIMEOUT_SEC` (300s), inside the hub term of the unit's budget below.
+**A failed volume stage does not stop the database fan-out.** A missing volume, any non-zero restic exit (including 3, a partial snapshot) or a timeout leaves the label out of tonight's copy, records it in `state.json` as `failed_volumes` (shown by `make backup-status`), and the run exits non-zero after fan-out. This differs from a cluster's hub backup, which ends the run; a hub that is itself broken still ends it at the retention step. On exit 3 restic has saved a snapshot that lacks files, so the job re-tags it `catenary-media-partial`: no `copy` carries it and the pairing rule above does not see it. If the re-tag itself fails, the log says not to restore from that night's snapshot. Each restic call in the stage is bounded by `BACKUP_VOLUME_TIMEOUT_SEC` (300s), inside the hub term of the unit's budget below.
 
 A restore writes the files back with `restic restore` from the hub or the destination. `catenary-media-init` re-owns the whole volume to `65534:65534` on every `up`. A blob's file name is the SHA-256 of its contents, so `sha256sum` checks a restored file without the database (CANT-50 is the drill, not yet run).
 
@@ -403,7 +403,7 @@ TimeoutStartSec ≥ preflight max (BACKUP_PREFLIGHT_MAX_SEC)
 | Term | Seconds | Basis |
 |---|---|---|
 | preflight max | 1200 | `BACKUP_PREFLIGHT_MAX_SEC` |
-| hub duration | 600 | measured ~16s for both clusters on 2026-09-26 at ~818 MiB combined, no destination configured — >20x headroom for data growth |
+| hub duration | 600 | measured ~16s for both clusters on 2026-09-26 at ~818 MiB combined, no destination configured — >20x headroom for data growth. Since SERV-254 it also holds the volume stage (each call bounded by `BACKUP_VOLUME_TIMEOUT_SEC`=300), and the weekly check and monthly read-data pass read the media blobs too (6.5 MiB on 2026-12-13); T39 does not measure either |
 | destinations | 600 | 1 destination × `BACKUP_DEST_BUDGET_SEC=600`. Enforced by the script, so this term is exact rather than an allowance: nightly copies take seconds, and the two-night backfill of 2026-10-04 took 5s |
 | margin | 300 | also absorbs the few seconds of container start and `docker rm` around each call, which the deadline does not count |
 | **total** | **2700** | |
