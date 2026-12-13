@@ -986,5 +986,118 @@ unset MOCK_DB_LIST MOCK_COPY_EXIT
 mock_log_off
 scenario_teardown
 
+# ═══ SERV-254: the volume stage ═════════════════════════════════════════════
+# add_volume — one volume on top of whatever write_conf* wrote.
+add_volume() {
+  cat >>"$CONF" <<CONF
+BACKUP_VOLUMES=("mockvol:media:65534")
+BACKUP_VOLUME_EXCLUDES=("tmp")
+BACKUP_VOLUME_TIMEOUT_SEC=2
+CONF
+}
+# log_line <fixed-string> — line number of its first appearance in the mock log.
+log_line() { grep -n -F -- "$1" "$SCRATCH/mock.log" | head -1 | cut -d: -f1; }
+log_last() { grep -n -F -- "$1" "$SCRATCH/mock.log" | tail -1 | cut -d: -f1; }
+volume_setup() {
+  scenario_setup
+  mock_log_on
+  write_conf_two_clusters "$DEST"
+  add_volume
+  export MOCK_DB_LIST=$'a1\na2\nb1\nb2'
+  write_dest_creds
+}
+volume_teardown() { unset MOCK_DB_LIST; mock_log_off; scenario_teardown; }
+
+head_ "T41: the volume is snapshotted after every cluster, and copied after every cluster"
+volume_setup
+rc=0; run_backup || rc=$?
+assert_status "run succeeds" 0 "$rc"
+[ "$(log_line 'run backup hub tag=media')" -gt "$(log_last 'run backup hub tag=beta')" ] \
+  && ok "hub: media snapshot after the last cluster's" || bad "hub: media snapshot after the last cluster's"
+[ "$(log_line 'run copy dest tag=media')" -gt "$(log_last 'run copy dest tag=beta')" ] \
+  && ok "destination: media copied after the last cluster" || bad "destination: media copied after the last cluster"
+call="$(grep -F 'volume-call backup' "$SCRATCH/mock.log" || true)"
+case "$call" in
+  *"| mount=mockvol:/volumes/media:ro group=65534") ok "the volume is mounted read-only, with its reading group" ;;
+  *) bad "the volume is mounted read-only, with its reading group (got: $call)" ;;
+esac
+case "$call" in
+  *"--exclude /volumes/media/tmp /volumes/media |"*) ok "tmp/ is excluded" ;;
+  *) bad "tmp/ is excluded (got: $call)" ;;
+esac
+assert_eq "no other restic call sees the volume" "$(mock_count 'volume-call ')" "1"
+assert_eq "no failed volume recorded" "$(state_get '.failed_volumes | length')" "0"
+assert_eq "success recorded" "$(state_get '.destinations.desk.consecutive_misses')" "0"
+volume_teardown
+
+head_ "T42: a failed volume backup (restic exit 3, partial) keeps the dumps going and fails the run"
+volume_setup
+export MOCK_VOLUME_BACKUP_EXIT=3
+rc=0; run_backup || rc=$?
+assert_status "run fails" 1 "$rc"
+grep -q "volume 'media' NOT backed up: restic backup exited 3" "$SCRATCH/log" && ok "log names the volume and the status" || bad "log names the volume and the status"
+assert_eq "both clusters still copied" "$(mock_count 'run copy dest')" "2"
+assert_eq "the partial volume snapshot is not copied" "$(mock_count 'run copy dest tag=media')" "0"
+assert_ne "the dumps reached the destination" "$(state_get '.destinations.desk.last_success_at')" "null"
+assert_eq "state records the failed volume" "$(state_get '.failed_volumes | length')" "1"
+unset MOCK_VOLUME_BACKUP_EXIT
+rc=0; run_backup || rc=$?
+assert_status "the next good night succeeds" 0 "$rc"
+assert_eq "and clears the record" "$(state_get '.failed_volumes | length')" "0"
+volume_teardown
+
+head_ "T43: a volume that does not exist is a failure, never an empty snapshot"
+volume_setup
+export MOCK_MISSING_VOLUME=mockvol
+rc=0; run_backup || rc=$?
+assert_status "run fails" 1 "$rc"
+assert_eq "no container was ever given the volume" "$(mock_count 'volume-call ')" "0"
+grep -q "docker volume 'mockvol' does not exist" "$SCRATCH/log" && ok "log names the missing volume" || bad "log names the missing volume"
+assert_eq "both clusters still copied" "$(mock_count 'run copy dest')" "2"
+unset MOCK_MISSING_VOLUME
+volume_teardown
+
+head_ "T44: a hanging volume backup is cut off by its own bound and fan-out still happens"
+volume_setup
+export MOCK_VOLUME_BACKUP_HANG=1
+start="$(date +%s)"
+rc=0; run_backup || rc=$?
+elapsed=$(( $(date +%s) - start ))
+assert_status "run fails" 1 "$rc"
+[ "$elapsed" -lt 15 ] && ok "bounded (${elapsed}s)" || bad "run took ${elapsed}s"
+assert_eq "both clusters still copied" "$(mock_count 'run copy dest')" "2"
+unset MOCK_VOLUME_BACKUP_HANG
+volume_teardown
+
+head_ "T45: a volume copy that fails is a destination miss, after the dumps have landed"
+volume_setup
+export MOCK_COPY_FAIL_TAG=media
+rc=0; run_backup || rc=$?
+assert_status "run succeeds (below threshold)" 0 "$rc"
+assert_eq "one miss" "$(state_get '.destinations.desk.consecutive_misses')" "1"
+assert_eq "no success recorded" "$(state_get '.destinations.desk.last_success_at')" "null"
+unset MOCK_COPY_FAIL_TAG
+volume_teardown
+
+head_ "T46: a bad BACKUP_VOLUMES entry is refused before any dump"
+scenario_setup
+export MOCK_DB_LIST=$'alpha\nbeta\ngamma'
+for bad_entry in "/srv/media:media:65534" "mockvol:media" "mockvol:svc:65534" "mockvol:media:nogroup"; do
+  write_conf; add_volume
+  echo "BACKUP_VOLUMES=(\"$bad_entry\")" >>"$CONF"
+  rc=0; run_backup || rc=$?
+  assert_status "'$bad_entry': refuses" 1 "$rc"
+  grep -q "dumped '" "$SCRATCH/log" && bad "'$bad_entry': nothing dumped first" || ok "'$bad_entry': nothing dumped first"
+done
+unset MOCK_DB_LIST
+scenario_teardown
+
+# The tracked config is what runs: deleting the entry would disable the stage
+# with every scenario above still green.
+head_ "T47: the tracked backup.conf covers Catenary's media volume"
+assert_eq "catenary_media is configured" \
+  "$(. "$REAL_CONF"; printf '%s' "${BACKUP_VOLUMES[*]}")" \
+  "construct-server_catenary_media:catenary-media:65534"
+
 head_ "Summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

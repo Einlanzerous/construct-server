@@ -32,6 +32,12 @@ case "$1" in
     exit 0
     ;;
 
+  volume)
+    # docker volume inspect <name>
+    [ "${3:-}" = "${MOCK_MISSING_VOLUME:-}" ] && exit 1
+    exit 0
+    ;;
+
   exec)
     shift
     container="$1"
@@ -111,13 +117,22 @@ case "$1" in
     # Skip docker-level flags to find the image, then treat everything after
     # it as the restic subcommand + args. Flags backup-nightly.sh actually
     # sends: --name VAL, --rm (no val), --network VAL, -v VAL, --user VAL,
-    # repeated -e VAL.
+    # --group-add VAL, repeated -e VAL.
     args=("$@")
     i=0
     n=${#args[@]}
+    volume_flags=""
     while [ "$i" -lt "$n" ]; do
       case "${args[$i]}" in
-        --name|--network|-v|--user) i=$((i + 2)) ;;
+        -v|--group-add)
+          # Only a volume stage's mount and group are of interest to a test.
+          case "${args[$((i + 1))]}" in
+            *:/volumes/*) volume_flags+=" mount=${args[$((i + 1))]}" ;;
+          esac
+          [ "${args[$i]}" = "--group-add" ] && volume_flags+=" group=${args[$((i + 1))]}"
+          i=$((i + 2))
+          ;;
+        --name|--network|--user) i=$((i + 2)) ;;
         --rm) i=$((i + 1)) ;;
         -e) i=$((i + 2)) ;;
         *) break ;;
@@ -154,6 +169,9 @@ case "$1" in
         seen="$(jq -r '.destinations.desk.last_attempt_at // "null"' "$MOCK_STATE_FILE" 2>/dev/null || echo unreadable)"
       fi
       echo "run ${restic_args[0]:-} $side tag=${tag:--} attempt_seen=$seen" >>"$MOCK_LOG"
+      if [ -n "$volume_flags" ]; then
+        echo "volume-call ${restic_args[*]} |$volume_flags" >>"$MOCK_LOG"
+      fi
     fi
 
     # Hangs `exec` the sleep, so the process `timeout` signals IS the sleep.
@@ -168,6 +186,12 @@ case "$1" in
       if [ -z "$tag" ] && [ "${MOCK_PROBE_FAIL:-0}" = "1" ]; then exit 1; fi
       if [ -n "$tag" ] && [ "${MOCK_READBACK_HANG:-0}" = "1" ]; then exec sleep 30; fi
       if [ -n "$tag" ] && [ "${MOCK_READBACK_FAIL:-0}" = "1" ]; then exit 1; fi
+    fi
+
+    # A volume stage's backup, told apart by its mount.
+    if [ "${restic_args[0]:-}" = "backup" ] && [ -n "$volume_flags" ]; then
+      [ "${MOCK_VOLUME_BACKUP_HANG:-0}" = "1" ] && exec sleep 30
+      [ -n "${MOCK_VOLUME_BACKUP_EXIT:-}" ] && exit "$MOCK_VOLUME_BACKUP_EXIT"
     fi
 
     case "${restic_args[0]:-}" in
