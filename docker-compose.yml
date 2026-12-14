@@ -1366,9 +1366,9 @@ services:
 
   # --- ASR (shared estate transcription service) — SERV-156 / CHRN-82 ---
   # Adapted from asr/deploy/compose.asr.yml in the chronicle repo, which is where
-  # this shape stays reviewable. Chronicle is client one; Catenary is invited as
-  # client two (CHRN-29), which is why this is an estate service on its own
-  # database rather than a package inside Chronicle.
+  # this shape stays reviewable. Chronicle is client one, Eidolon two (SERV-372) and
+  # Catenary, invited by CHRN-29, three (CANT-71), which is why this is an estate
+  # service on its own database rather than a package inside Chronicle.
   #
   # Half of this block is a property of THIS MACHINE rather than of the service —
   # which render node, which group, where the models live — settled by CHRN-24.
@@ -2341,6 +2341,13 @@ services:
       # line: the route becomes the router's own 404, which both clients read as
       # "previews unavailable".
       - CATENARY_LINK_PREVIEWS=${CATENARY_MEDIA_URL_KEYS:+true}
+      # The estate transcription service (CANT-71; CANT-58 is the consumer, and until it
+      # ships Catenary reads neither). The token is Catenary's half of the `catenary:`
+      # pair in asr's ASR_CLIENT_TOKENS, which Signet derives from this same secret, so
+      # the two cannot drift. URL is derived from the token's presence: both set, or both
+      # empty.
+      - CATENARY_ASR_URL=${CATENARY_ASR_TOKEN:+http://asr:4011}
+      - CATENARY_ASR_TOKEN=${CATENARY_ASR_TOKEN}
       # Go's soft heap limit, set to about 80% of mem_limit below. Go does not derive it
       # from the cgroup, so without it the GC does not speed up as the ceiling nears and
       # the kernel kills the process instead. SERV-338 Ruling 2.
