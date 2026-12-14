@@ -95,8 +95,8 @@ inline in `docker-compose.yml` — the tag is provenance, the digest is the pin.
 purser, ollama and semaphore when only purser was asked for.
 A "stable-looking" tag is not a pin —
 `traefik:v3.3` moves on patch releases and `crowdsec:v1.7.8` can be rebuilt in place,
-the same trap as `postgres:16.15-alpine`. **The four watchtower opt-ins stay floating**
-(dozzle, uptime-kuma, datadog, watchtower): watchtower is their update path and it cannot
+the same trap as `postgres:16.15-alpine`. **The three watchtower opt-ins stay floating**
+(dozzle, datadog, watchtower): watchtower is their update path and it cannot
 roll a digest-pinned container, so pinning them disables the mechanism rather than making
 anything deliberate.
 **A promote or rollback pulls only what it repointed** (SERV-109) — pinning alone could

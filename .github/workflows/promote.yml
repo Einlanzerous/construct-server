@@ -82,7 +82,7 @@ run-name: ${{ inputs.kind }} ${{ inputs.service }} → ${{ inputs.version }}${{ 
 #     That is not necessarily the image prod was running the last time it was on 0.13. If
 #     the exact code matters, compare the org.opencontainers.image.revision label via
 #     `make versions` — a digest comparison alone invents drift that is not there (SERV-88).
-#   * The four watchtower opt-ins (dozzle, uptime-kuma, datadog, watchtower) still float,
+#   * The three watchtower opt-ins (dozzle, datadog, watchtower) still float,
 #     because watchtower cannot roll a digest-pinned container. They are outside this
 #     workflow either way: nothing here can repoint a third-party image.
 #
