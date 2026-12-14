@@ -1380,9 +1380,9 @@ services:
 
   # --- ASR (shared estate transcription service) — SERV-156 / CHRN-82 ---
   # Adapted from asr/deploy/compose.asr.yml in the chronicle repo, which is where
-  # this shape stays reviewable. Chronicle is client one; Catenary is invited as
-  # client two (CHRN-29), which is why this is an estate service on its own
-  # database rather than a package inside Chronicle.
+  # this shape stays reviewable. Chronicle is client one, Eidolon two (SERV-372) and
+  # Catenary, invited by CHRN-29, three (CANT-71), which is why this is an estate
+  # service on its own database rather than a package inside Chronicle.
   #
   # Half of this block is a property of THIS MACHINE rather than of the service —
   # which render node, which group, where the models live — settled by CHRN-24.
