@@ -12,7 +12,6 @@ The following services are currently active:
 -   **[Open WebUI](https://docs.openwebui.com/)**: A beautiful, feature-rich interface for interacting with your local LLMs (similar to ChatGPT).
 
 ### 🛡️ Observability
--   **[Uptime Kuma](https://github.com/louislam/uptime-kuma)**: Self-hosted monitoring tool for services.
 -   **[Datadog](https://datadoghq.com)**: Cloud-based monitoring and logging.
 -   **[Dozzle](https://dozzle.dev)**: Real-time log viewer for Docker containers.
 
@@ -111,7 +110,7 @@ Previously on the roadmap, now in active use: Copyparty, Switchyard (which repla
     ```
 
 ### 🔄 Automation & CI/CD
--   **[Watchtower](https://containrrr.dev/watchtower/)**: Auto-updates a deliberately small opt-in set of third-party containers, Mondays at 04:00 (SERV-75). It monitors only containers labelled `com.centurylinklabs.watchtower.enable=true` — currently dozzle, uptime-kuma, datadog and itself. No first-party image is auto-rolled; `deploy.yml` owns those.
+-   **[Watchtower](https://containrrr.dev/watchtower/)**: Auto-updates a deliberately small opt-in set of third-party containers, Mondays at 04:00 (SERV-75). It monitors only containers labelled `com.centurylinklabs.watchtower.enable=true` — currently dozzle, datadog and itself. No first-party image is auto-rolled; `deploy.yml` owns those.
 -   **[GitHub Actions Runner](https://github.com/actions/runner)**: Self-hosted runner for deploying changes to this server automatically.
 
 ## 🗄️ Database Architecture
@@ -136,9 +135,7 @@ A shared PostgreSQL 16 instance provides logically isolated databases for applic
 - `drydock_user` is the exception: it was provisioned directly against the running cluster and has no `ensure_db` line yet, because adding one changes the `postgres` service spec and therefore bounces every service that depends on it. That lands as its own deliberate change (SERV-72).
 - Each service owns its own migrations and runs them independently at startup — no init-container needed.
 - Postgres runs on the `construct_net` bridge network and additionally publishes `127.0.0.1:5432` — loopback only, never the LAN. That published port is what lets host-resident services (Drydock's daemon) use the cluster without being containers.
-- Ollama, Open WebUI and Copyparty are dual-homed (default + `construct_net`) so `construct_net` services can reach them by container name. Uptime Kuma, Datadog, Dozzle, and Aperture remain on the default network for now — migration is incremental.
-
-> **TODO — Uptime Kuma monitoring:** Add Uptime Kuma to `construct_net` so it can monitor services internally (e.g. `http://cook_book:4001`, `http://switchyard:4002`), then add HTTP monitors via the Kuma UI. Currently deferred because Kuma also monitors AI stack services that aren't on `construct_net` yet.
+- Ollama, Open WebUI and Copyparty are dual-homed (default + `construct_net`) so `construct_net` services can reach them by container name. Datadog, Dozzle, and Aperture remain on the default network for now — migration is incremental.
 
 ### Makefile Targets
 

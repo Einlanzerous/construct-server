@@ -17,8 +17,8 @@
 # `postgres:16.15-alpine`, where prod ran one digest while the tag pointed at another and
 # both reported 16.15. Only a digest is immutable.
 #
-# THE FOUR EXCEPTIONS are the watchtower opt-ins — dozzle, uptime-kuma, datadog and
-# watchtower itself (SERV-75). They stay floating on purpose: watchtower is their update
+# THE THREE EXCEPTIONS are the watchtower opt-ins — dozzle, datadog and watchtower
+# itself (SERV-75). They stay floating on purpose: watchtower is their update
 # path, it runs on a schedule, and it cannot roll a container whose image reference is a
 # digest. Pinning them would silently disable the mechanism rather than make anything more
 # deliberate. They are also the images whose surprise recreate costs least.
@@ -318,7 +318,7 @@ services:
     labels:
       # Auto-roll: log viewer, no persistent state, nothing depends_on it (SERV-75).
       # Caveat worth knowing: it mounts the docker socket read-write and is the only
-      # one of the four opted-in services on a floating tag, so it is the least
+      # one of the three opted-in services on a floating tag, so it is the least
       # conservative entry in this set. If the list is ever trimmed, trim this first.
       - "com.centurylinklabs.watchtower.enable=true"
     container_name: dozzle
@@ -337,20 +337,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-
-  # --- MONITORING (Uptime Kuma) ---
-  uptime-kuma:
-    image: louislam/uptime-kuma:1
-    labels:
-      # Auto-roll: monitoring; tag-pinned to major 1 (SERV-75).
-      - "com.centurylinklabs.watchtower.enable=true"
-    container_name: uptime-kuma
-    restart: always
-    ports:
-      - "3001:3001"
-    volumes:
-      - uptime-kuma-data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock
 
   # --- DASHBOARD (Aperture) ---
   aperture-backend:
@@ -2063,11 +2049,10 @@ services:
     # sources fine and then write an archive nothing else on the host can
     # manage, so the uid is pinned rather than left to the image.
     user: "1000:1000"
-    # The host port exists for Uptime Kuma, which is NOT on construct_net
-    # (construct-server README) and therefore cannot reach http://amber:4008.
-    # Its monitor targets http://<host>:4008/readyz. /readyz and /healthz are
-    # unauthenticated by design; the /v1 endpoints behind AMBER_API_TOKEN are the
-    # ones that read prompt text.
+    # The host port is for host-side callers (scripts/check-chronicle-upstream.sh
+    # reads http://localhost:4008); construct_net services use http://amber:4008.
+    # /readyz and /healthz are unauthenticated by design; the /v1 endpoints behind
+    # AMBER_API_TOKEN are the ones that read prompt text.
     ports:
       - "${AMBER_PORT:-4008}:4008"
     environment:
@@ -2124,9 +2109,8 @@ services:
       #
       # interval deliberately exceeds the 60s coverage cache inside /readyz. At
       # exactly 60s every probe landed on the expiry and redid the coverage scan
-      # the cache exists to avoid — and Kuma is polling the same endpoint. At
-      # 120s this probe still recomputes, but Kuma's polls in between are served
-      # from cache instead of each triggering their own scan.
+      # the cache exists to avoid. At 120s this probe recomputes each time, and
+      # any other caller in between is served from the cache.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:4008/readyz"]
       interval: 120s
       timeout: 10s
@@ -2151,7 +2135,7 @@ services:
   # And no `networks:` key, deliberately: it talks to nothing in the stack, so
   # it stays on the project default network rather than joining construct_net
   # where postgres and every first-party service sit. Same shape as open-webui,
-  # copyparty, uptime-kuma and aperture — publish a port, join nothing.
+  # copyparty and aperture — publish a port, join nothing.
   drydock-shell:
     image: ghcr.io/einlanzerous/drydock/shell:${DRYDOCK_TAG:-latest}
     container_name: drydock-shell
@@ -3622,7 +3606,6 @@ volumes:
   open-webui:
   ollama_data:
   copyparty_data:
-  uptime-kuma-data:
   postgres_data:
   postgres_private_data:
   switchyard_uploads:

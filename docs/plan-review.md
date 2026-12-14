@@ -207,7 +207,7 @@ Bounce a plan that:
   `versions.env` (it would pull the whole stack on a signet promote). A plan
   adding another host daemon says which file and why.
 - **Third-party images are pinned by digest** (`repo:tag@sha256:…`); a tag is
-  not a pin. Only dozzle, uptime-kuma, datadog and watchtower float, and adding
+  not a pin. Only dozzle, datadog and watchtower float, and adding
   a service does not opt it in. `postgres` is pinned by digest and recreating it
   breaks the Node services; a plan that bumps it says so and names
   `make force-recreate`.

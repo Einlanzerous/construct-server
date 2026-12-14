@@ -68,12 +68,6 @@ services:
     href: "http://imperial-construct:8080"
     category: "Observability"
     size: s
-  - name: "Uptime Kuma"
-    type: http
-    url: "http://host.docker.internal:3001"
-    href: "http://imperial-construct:3001"
-    category: "Observability"
-    size: s
 
   # Infrastructure
   - name: "Watchtower"
