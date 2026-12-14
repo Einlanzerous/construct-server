@@ -160,8 +160,8 @@ reviewable, which is the same thing as making them concurrent.
 | `max_turns` | `80` | runaway tripwire |
 | `high_effort_model` / `low_effort_model` | `opus` / `sonnet` | |
 | `high_effort` / `low_effort` | `high` / `medium` | |
-| `switchyard_url` | `http://localhost:4002` | |
-| `runs_on` | `self-hosted` | must reach Switchyard |
+| `switchyard_url` | `''` | empty is `http://localhost:4002` on a self-hosted runner, the public URL through Cloudflare Access on a GitHub-hosted one |
+| `runs_on` | `self-hosted` | empty derives from the repo's visibility. A hosted runner also needs the optional `cf_access_client_id` / `cf_access_client_secret` secrets |
 | `timeout_minutes` | `30` | what actually bounds a runaway |
 | `release_branch_prefix` | `release-please--` | the release-PR skip |
 | `release_files` | changelog + manifest | **fallback only** — where `release-please-config.json` exists the set is derived from it |

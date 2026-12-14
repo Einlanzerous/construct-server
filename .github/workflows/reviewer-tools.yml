@@ -1,0 +1,52 @@
+name: Reviewer Tools
+
+# Checks on the shared PR reviewer (SERV-452), in `tools/pr-reviewer-checks/`:
+#
+#   * the Switchyard curl calls in the workflow and in review-prompt.md send the
+#     Cloudflare Access headers when the variables are set, and none when empty;
+#   * the Access secrets are referenced only by the steps that call Switchyard.
+#
+# The reusable itself is exercised by its own PR through pr-review.yml, but the
+# prompt is fetched from main and neither check is visible to a review run.
+#
+# GitHub-hosted: this repo is public and nothing here needs the host.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/pr-reviewer-checks/**'
+      - '.github/workflows/pr-review-reusable.yml'
+      - '.github/review-prompt.md'
+      - '.github/workflows/reviewer-tools.yml'
+  push:
+    branches: ["main"]
+    paths:
+      - 'tools/pr-reviewer-checks/**'
+      - '.github/workflows/pr-review-reusable.yml'
+      - '.github/review-prompt.md'
+      - '.github/workflows/reviewer-tools.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pr-reviewer-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/pr-reviewer-checks
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      - name: Check where the Access secrets are referenced
+        run: npm run check
