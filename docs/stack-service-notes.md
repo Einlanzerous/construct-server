@@ -79,6 +79,11 @@ recreates the service. Host inputs (SATL-61), also read-only with `create_host_p
 `lost+found` of `/mnt/ssd_storage` and `/data` (statfs only; nothing readable) and
 `/var/lib/construct-backup` (0700 magos; works because the image's `bun` is uid 1000).
 The retired `SATLINK_API_TOKEN` key stays in the vault, unreferenced.
+It posts down and recovered messages to Catenary over `construct_net` with its one bot
+(`SATLINK_CATENARY_BOT_TOKEN`, to the handle in `SATLINK_ALERT_HANDLE`; SATL-39). Rotate:
+`docker exec catenary catenary bot token satlink | signet set --project construct-server
+--name SATLINK_CATENARY_BOT_TOKEN`, `signet sync`, redeploy; `bot revoke satlink` ends every
+live token, the new one included, so mint again after a revoke.
 
 ## `genzo` and `trestle-genzo`
 
