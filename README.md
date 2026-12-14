@@ -136,7 +136,7 @@ A shared PostgreSQL 16 instance provides logically isolated databases for applic
 - `drydock_user` is the exception: it was provisioned directly against the running cluster and has no `ensure_db` line yet, because adding one changes the `postgres` service spec and therefore bounces every service that depends on it. That lands as its own deliberate change (SERV-72).
 - Each service owns its own migrations and runs them independently at startup — no init-container needed.
 - Postgres runs on the `construct_net` bridge network and additionally publishes `127.0.0.1:5432` — loopback only, never the LAN. That published port is what lets host-resident services (Drydock's daemon) use the cluster without being containers.
-- Ollama is dual-homed (default + `construct_net`) so `construct_net` services can reach it by container name. Open WebUI, Uptime Kuma, Copyparty, Datadog, Dozzle, and Aperture remain on the default network for now — migration is incremental.
+- Ollama, Open WebUI and Copyparty are dual-homed (default + `construct_net`) so `construct_net` services can reach them by container name. Uptime Kuma, Datadog, Dozzle, and Aperture remain on the default network for now — migration is incremental.
 
 > **TODO — Uptime Kuma monitoring:** Add Uptime Kuma to `construct_net` so it can monitor services internally (e.g. `http://cook_book:4001`, `http://switchyard:4002`), then add HTTP monitors via the Kuma UI. Currently deferred because Kuma also monitors AI stack services that aren't on `construct_net` yet.
 

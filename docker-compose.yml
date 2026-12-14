@@ -226,6 +226,10 @@ services:
       - open-webui:/app/backend/data
     depends_on:
       - ollama
+    # construct_net so Satlink can check it by name (SATL-183).
+    networks:
+      - default
+      - construct_net
 
   # --- WATCHTOWER (Auto-Update) ---
   watchtower:
@@ -264,6 +268,10 @@ services:
       - ./config/copyparty.conf:/cfg/copyparty.conf
     environment:
       - E=idk  # Enable basic drag-and-drop upload
+    # construct_net so Satlink can check it by name (SATL-183).
+    networks:
+      - default
+      - construct_net
     # The probe copyparty's own compose examples use (SATL-132): the `/._` keeps it out of
     # the log, and ?reset lists no folder. It shows the HTTP server answers, not that
     # /data is mounted or readable.
