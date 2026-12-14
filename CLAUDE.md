@@ -127,7 +127,7 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   with no image), never in `versions.env`, which would make each signet promote pull the
   whole stack. `deploy-signet.yml` deploys it.
 - **Third-party images are pinned by digest** (`repo:tag@sha256:…`). A tag is not a pin.
-  The four watchtower opt-ins (dozzle, uptime-kuma, datadog, watchtower) stay floating.
+  The three watchtower opt-ins (dozzle, datadog, watchtower) stay floating.
   Watchtower is opt-in and rolls no first-party image; adding a service does not opt it in.
 - **`postgres` is pinned by digest and recreating it breaks the Node services**
   (switchyard, interlock-worker keep the old IP). Recover with `make force-recreate
