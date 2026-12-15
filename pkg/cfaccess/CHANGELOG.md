@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Einlanzerous/construct-server/compare/pkg/cfaccess/v1.1.0...pkg/cfaccess/v1.2.0) (2026-12-15)
+
+
+### Features
+
+* **cfaccess:** return the oauth claim on verified assertions (SERV-477) ([#377](https://github.com/Einlanzerous/construct-server/issues/377)) ([8f4b28a](https://github.com/Einlanzerous/construct-server/commit/8f4b28a66f86f54fd53ad533a5a8c013ea516c0e))
+
 ## [1.1.0](https://github.com/Einlanzerous/construct-server/compare/pkg/cfaccess/v1.0.0...pkg/cfaccess/v1.1.0) (2026-11-16)
 
 
