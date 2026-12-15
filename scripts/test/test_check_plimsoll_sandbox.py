@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove scripts/check-plimsoll-sandbox.py still goes RED (PLIM-14, criterion 1).
+"""Prove scripts/check-plimsoll-sandbox.py still goes RED (PLIM-14, criterion 1; PLIM-159).
 
 A check that has quietly stopped firing looks exactly like a sandbox that is still
 isolated, so every failure it claims is produced here. Each case starts from the REAL
@@ -13,6 +13,7 @@ Run: python3 scripts/test/test_check_plimsoll_sandbox.py   (or `make plimsoll-sa
 import copy
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(ROOT, "scripts", "check-plimsoll-sandbox.py")
 FIXTURE = os.path.join(HERE, "plimsoll-sandbox", "minimal.yml")
+FIXTURE_DYNAMIC = os.path.join(HERE, "plimsoll-sandbox", "dynamic")
+COMPOSE = os.path.join(ROOT, "docker-compose.yml")
+DYNAMIC = os.path.join(ROOT, "config", "traefik", "dynamic")
 
 spec = importlib.util.spec_from_file_location("check_sandbox", SCRIPT)
 check_sandbox = importlib.util.module_from_spec(spec)
@@ -177,6 +181,97 @@ for base_name, base_path in (("real", os.path.join(ROOT, "docker-compose.yml")),
         setattr(EachDriftFails, attr, make_case(base_path, case_name, drift, fragment))
 
 
+ROUTE = ("http", "routers", "plimsoll")
+
+
+def add_router(name, **router):
+    return lambda c, d: d["http"]["routers"].__setitem__(name, router)
+
+
+def add_service(name, url):
+    return lambda c, d: d["http"]["services"].__setitem__(name, {"loadBalancer": {"servers": [{"url": url}]}})
+
+
+def on_route(key, value):
+    return lambda c, d: set_path(ROUTE + (key,), value)(d)
+
+
+def on_compose(path, value):
+    return lambda c, d: set_path(path, value)(c)
+
+
+# (name, drift of (compose, dynamic), a fragment the failure message must contain)
+EDGE_CASES = [
+    ("router on public", on_route("entryPoints", ["public"]), "router plimsoll entryPoints"),
+    ("router also on public", on_route("entryPoints", ["internal", "public"]), "router plimsoll entryPoints"),
+    ("router names no entrypoint", on_route("entryPoints", DELETE), "router plimsoll entryPoints"),
+    ("router without cf-access-jwt", on_route("middlewares", DELETE), "router plimsoll middlewares"),
+    ("router with a different middleware", on_route("middlewares", ["strip-cf-access"]), "router plimsoll middlewares"),
+    ("access logs on", on_route("observability", {"accessLogs": True}), "router plimsoll observability"),
+    ("access logs unset", on_route("observability", DELETE), "router plimsoll observability"),
+    ("another host", on_route("rule", "Host(`plimsoll-direct.zerogravity.industries`)"), "router plimsoll rule"),
+    ("a second host on the rule", on_route(
+        "rule", "Host(`plimsoll.zerogravity.industries`) || Host(`x.zerogravity.industries`)"), "router plimsoll rule"),
+    ("priority set", on_route("priority", 5000), "router plimsoll priority"),
+    ("router removed", lambda c, d: d["http"]["routers"].pop("plimsoll"), "router plimsoll is defined 0 times"),
+    ("second router to the service", add_router(
+        "health", entryPoints=["public"], rule="Host(`h.example`)", service="plimsoll"),
+     "http.routers.health.service names plimsoll"),
+    ("second router with its host", add_router(
+        "x", entryPoints=["public"], rule="Host(`plimsoll.zerogravity.industries`)", service="other"),
+     "http.routers.x.rule names plimsoll"),
+    ("second service to the backend", add_service("alias", "http://plimsoll:4016"),
+     "http.services.alias.loadBalancer.servers.0.url names plimsoll"),
+    ("backend port moved", add_service("plimsoll", "http://plimsoll:9999"), "service plimsoll loadBalancer"),
+    ("middleware reaching the app", lambda c, d: d["http"].__setitem__(
+        "middlewares", {"e": {"errors": {"service": "plimsoll", "status": ["500"]}}}),
+     "http.middlewares.e.errors.service names plimsoll"),
+    ("router to the sandbox", add_router(
+        "llm", entryPoints=["internal"], rule="Host(`llm.example`)", service="plimsoll-llm"),
+     "names plimsoll-llm"),
+    ("service to the sandbox", add_service("llm", "http://plimsoll-llm:11434"), "names plimsoll-llm"),
+    ("service to the database", add_service("db", "http://postgres-private:5432"), "names postgres-private"),
+    ("tcp service to the database", lambda c, d: d.__setitem__(
+        "tcp", {"services": {"db": {"loadBalancer": {"servers": [{"address": "postgres-private:5432"}]}}}}),
+     "names postgres-private"),
+    ("port on every interface", on_compose(("services", "plimsoll", "ports"), ["4016:4016"]), "plimsoll ports are"),
+    ("port on a LAN address", on_compose(("services", "plimsoll", "ports"), ["192.168.0.2:4016:4016"]),
+     "plimsoll ports are"),
+    ("a second port", on_compose(("services", "plimsoll", "ports"), ["127.0.0.1:4016:4016", "4017:4016"]),
+     "plimsoll ports are"),
+    ("host networking", on_compose(("services", "plimsoll", "network_mode"), "host"), "plimsoll sets network_mode"),
+]
+
+
+class EachEdgeDriftFails(unittest.TestCase):
+    pass
+
+
+def make_edge_case(compose_path, dynamic_path, name, drift, fragment):
+    def test(self):
+        compose = copy.deepcopy(load(compose_path))
+        docs = check_sandbox.load_dynamic(dynamic_path)
+        drift(compose, docs["routers.yml"])
+        problems = check_sandbox.check_edge(compose, docs)
+        self.assertTrue(any(fragment in p for p in problems),
+                        f"{name}: expected a failure containing {fragment!r}, got {problems}")
+    return test
+
+
+for base_name, compose_path, dynamic_path in (("real", COMPOSE, DYNAMIC), ("fixture", FIXTURE, FIXTURE_DYNAMIC)):
+    for case_name, drift, fragment in EDGE_CASES:
+        attr = "test_" + base_name + "_" + case_name.replace(" ", "_").replace("-", "_")
+        setattr(EachEdgeDriftFails, attr, make_edge_case(compose_path, dynamic_path, case_name, drift, fragment))
+
+
+class RealEdgePasses(unittest.TestCase):
+    def test_real_route_passes(self):
+        self.assertEqual(check_sandbox.check_edge(load(COMPOSE), check_sandbox.load_dynamic(DYNAMIC)), [])
+
+    def test_fixture_route_passes(self):
+        self.assertEqual(check_sandbox.check_edge(load(FIXTURE), check_sandbox.load_dynamic(FIXTURE_DYNAMIC)), [])
+
+
 class ExitCodes(unittest.TestCase):
     """The CLI, not just the function: CI reads the exit code."""
 
@@ -185,7 +280,7 @@ class ExitCodes(unittest.TestCase):
             yaml.safe_dump(compose, fh)
             path = fh.name
         try:
-            return subprocess.run([sys.executable, SCRIPT, path], capture_output=True, text=True)
+            return subprocess.run([sys.executable, SCRIPT, path, FIXTURE_DYNAMIC], capture_output=True, text=True)
         finally:
             os.unlink(path)
 
@@ -198,6 +293,24 @@ class ExitCodes(unittest.TestCase):
         res = self.run_script(compose)
         self.assertEqual(res.returncode, 1)
         self.assertIn("publishes a port", res.stdout)
+
+    def test_a_second_dynamic_file_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(os.path.join(FIXTURE_DYNAMIC, "routers.yml"), tmp)
+            os.mkdir(os.path.join(tmp, "extra"))
+            with open(os.path.join(tmp, "extra", "more.yaml"), "w", encoding="utf-8") as fh:
+                yaml.safe_dump({"http": {"services": {"x": {"loadBalancer": {"servers": [
+                    {"url": "http://plimsoll-llm:11434"}]}}}}}, fh)
+            res = subprocess.run([sys.executable, SCRIPT, FIXTURE, tmp], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("names plimsoll-llm", res.stdout)
+
+    def test_toml_and_a_missing_directory_are_two(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "x.toml"), "w").close()
+            for directory in (tmp, os.path.join(tmp, "absent")):
+                res = subprocess.run([sys.executable, SCRIPT, FIXTURE, directory], capture_output=True, text=True)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
 
     def test_unreadable_is_two(self):
         res = subprocess.run([sys.executable, SCRIPT, "/nonexistent/compose.yml"], capture_output=True, text=True)

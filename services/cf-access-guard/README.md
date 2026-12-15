@@ -68,7 +68,8 @@ routers went fail-closed at once. It is not a steady state:
   the header on every proxied request to an Access-protected app.
 - **Returns no reason to the caller.** Distinguishing "wrong audience" from
   "expired" from "unknown host" is a probing oracle; the operator gets all three in
-  the container log.
+  the container log. That line records the request's path without its query, for every
+  host: a query can name what was asked for or carry a token (PLIM-159).
 
 ## Where the verification lives
 

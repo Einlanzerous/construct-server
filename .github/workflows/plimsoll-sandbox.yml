@@ -1,6 +1,7 @@
 name: Plimsoll sandbox
 
-# Keep Plimsoll's model sandbox sealed on every change (PLIM-14, criterion 1).
+# Keep Plimsoll's model sandbox sealed on every change (PLIM-14, criterion 1), and its
+# one public route the approved shape (PLIM-159): see the script's header.
 #
 # plimsoll-llm sees health facts in its prompts, and what keeps them in is
 # configuration: an internal, isolated network with two members; no port; one
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - 'docker-compose.yml'
+      - 'config/traefik/dynamic/**'
       - 'scripts/check-plimsoll-sandbox.py'
       - 'scripts/plimsoll-llm-seed.sh'
       - 'scripts/test/test_check_plimsoll_sandbox.py'
@@ -29,6 +31,7 @@ on:
     branches: ["main"]
     paths:
       - 'docker-compose.yml'
+      - 'config/traefik/dynamic/**'
       - 'scripts/check-plimsoll-sandbox.py'
       - 'scripts/plimsoll-llm-seed.sh'
       - 'scripts/test/test_check_plimsoll_sandbox.py'
@@ -46,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: The sandbox configuration holds
+      - name: The sandbox and route configuration holds
         run: ./scripts/check-plimsoll-sandbox.py docker-compose.yml
 
       - name: The check still fails on every drift it claims to catch

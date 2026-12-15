@@ -278,9 +278,12 @@ release is world-readable, and `main`'s history is permanent.
   `CF_ACCESS_AUD_MAP`, `CF_ACCESS_MCP_AUD` on switchyard) and the third fails
   silently. heitan's AUD is `HEITAN_CF_ACCESS_AUD`, never `*CF_ACCESS_GATEWAY_AUD`.
   A plan touching MCP routing names all of them (`docs/origin-auth.md`).
-- **Plimsoll never gets a router, tunnel, public hostname or Access app**
-  (`postgres-private`, `plimsoll-llm`), and `scripts/check-plimsoll-sandbox.py`
-  holds `plimsoll-llm` to an allowlist. `trestle-genzo` is private.
+- **Plimsoll has one public route** (PLIM-146): its own host on `internal`, behind
+  `Self-Only` and `cf-access-jwt`, access logging off, port 4016 on loopback. A plan
+  adding a `-direct` host, `public` router, second router, Bypass or service-auth
+  policy or wider policy is blocking, as is any router, tunnel, hostname or Access app
+  for `postgres-private` or `plimsoll-llm`. `scripts/check-plimsoll-sandbox.py` holds
+  the route, the port and `plimsoll-llm`'s allowlist. `trestle-genzo` is private.
 - **One Cloudflare Access verifier: `pkg/cfaccess`.** A plan that writes or
   copies a second one is blocking.
 

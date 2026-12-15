@@ -39,10 +39,13 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 Service-specific wiring (satlink, genzo + trestle-genzo, plimsoll-llm, postgres-private)
 is in `docs/stack-service-notes.md`. Safety rules for them:
 
-- **Plimsoll** (`postgres-private`, `plimsoll-llm`) must never get a router, tunnel,
-  public hostname or Access app. `plimsoll-llm` is held to an allowlist by
-  `scripts/check-plimsoll-sandbox.py`; run `make plimsoll-llm-seed` before a deploy that
-  adds it or moves its pin.
+- **Plimsoll** has one public route (PLIM-146): `plimsoll.zerogravity.industries` on
+  `internal` only, behind the `Self-Only` Access policy and `cf-access-jwt`, access logging
+  off, port 4016 on loopback; the app verifies the assertion itself. No `-direct` host,
+  `public` router, Bypass or service-auth policy, or wider policy. `postgres-private` and
+  `plimsoll-llm` must never get a router, tunnel, public hostname or Access app.
+  `scripts/check-plimsoll-sandbox.py` holds both in CI; run `make plimsoll-llm-seed` before
+  a deploy that adds `plimsoll-llm` or moves its pin.
 - **satlink, genzo** are `internal`-only routers with `cf-access-jwt`; the app verifies the
   assertion itself. `trestle-genzo` is private (no router, no port) and genzo's originals
   are not backed up off-box.

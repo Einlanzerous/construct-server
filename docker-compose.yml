@@ -585,10 +585,16 @@ services:
       - private_db_net
 
   # --- PLIMSOLL (self-hosted health dashboard; port 4016) — PLIM-7 ---
-  # Published directly for LAN and Tailscale, like Argosy and Lyceum. It must never
-  # get a Traefik router, tunnel, public hostname or Access app: this is one person's
-  # medical data (Plimsoll's CLAUDE.md, invariant 10). Every route but /healthz and
-  # /readyz requires PLIMSOLL_API_TOKEN (invariant 11, token auth since PLIM-12).
+  # One person's medical data. ONE public route (PLIM-146, Plimsoll invariant 10):
+  # plimsoll.zerogravity.industries through the tunnel and Traefik's `internal`
+  # entrypoint, behind the Self-Only Access policy and cf-access-jwt, with access
+  # logging off (config/traefik/dynamic/routers.yml). No -direct host, no `public`
+  # router, no Bypass or service-auth policy, no wider policy.
+  #
+  # The port is bound to loopback: the box itself, or an SSH tunnel to it, still
+  # reaches the app when the edge is down. The LAN and tailnet use the hostname.
+  # Every route but the probes and the sign-in bundle needs PLIMSOLL_API_TOKEN as a
+  # bearer token or a browser signed in through Access (Plimsoll invariant 11).
   #
   # construct_net is here for the delivery matrix, which probes by container name,
   # and because a port can't be published from an internal network alone. The
@@ -600,16 +606,23 @@ services:
     container_name: plimsoll
     restart: unless-stopped
     ports:
-      - "4016:4016"
+      - "127.0.0.1:4016:4016"
     environment:
       - PLIMSOLL_PORT=4016
       # Keyword/value with the password single-quoted: catenary's shape, handed to
       # pgxpool.ParseConfig untouched.
       - PLIMSOLL_DATABASE_URL=host=postgres-private port=5432 user=plimsoll password='${PLIMSOLL_DB_PASSWORD}' dbname=plimsoll sslmode=disable
-      # Every route but the probes requires this. Reads take it as a bearer token or
-      # as the HTTP Basic password a browser prompts for; writes take bearer only.
-      # Blank closes those routes rather than opening them (PLIM-12).
+      # The sign-in for direct requests (loopback, an SSH tunnel, construct_net), as a
+      # bearer token only. Blank closes every guarded route, Access sessions included,
+      # rather than opening them (PLIM-12, PLIM-157).
       - PLIMSOLL_API_TOKEN=${PLIMSOLL_API_TOKEN}
+      # The Access sign-in signs the browser in (PLIM-157): the app verifies the
+      # assertion itself with pkg/cfaccess. Public identifiers, not secrets. Set both or
+      # neither: one alone refuses boot, and neither turns Access sign-in off. The AUD is
+      # the plimsoll.zerogravity.industries application's and must equal this host's
+      # CF_ACCESS_AUD_MAP entry on cf-access-guard (check-edge-auth.sh asserts it).
+      - PLIMSOLL_CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - PLIMSOLL_CF_ACCESS_AUD=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787
       # Age and sex for the facts layer's cohort comparison (PLIM-13 ruling 1). Both
       # or neither: one alone refuses boot. Values live in Signet only.
       - PLIMSOLL_BIRTH_MONTH=${PLIMSOLL_BIRTH_MONTH}
@@ -3404,7 +3417,7 @@ services:
       # and the routers agree, so they cannot drift apart silently.
       # SERV-268: the heitan entry must equal HEITAN_CF_ACCESS_AUD on the heitan service and
       # CF_ACCESS_GATEWAY_AUD on switchyard and switchyard-mcp (check-edge-auth 4 and 5c).
-      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c
+      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c,plimsoll.zerogravity.industries=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787
       # enforce | audit. `audit` logs the decision it WOULD have made and allows the
       # request anyway — it exists so the cutover could be rehearsed against real traffic
       # before three live routers went fail-closed at once, and it is not a steady state.

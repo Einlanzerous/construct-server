@@ -282,7 +282,7 @@ func (g *guard) handleVerify(w http.ResponseWriter, r *http.Request) {
 		// oracle; the operator needs all three and reads them here.
 		g.log.Warn("access assertion rejected",
 			"host", host,
-			"uri", r.Header.Get("X-Forwarded-Uri"),
+			"path", pathOnly(r.Header.Get("X-Forwarded-Uri")),
 			"method", r.Header.Get("X-Forwarded-Method"),
 			"client", r.Header.Get("X-Forwarded-For"),
 			"mode", string(g.cfg.mode),
@@ -343,6 +343,14 @@ func (g *guard) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, "mode=%s hosts=%d %s\n", g.cfg.mode, len(g.cfg.audByHost), h)
+}
+
+// pathOnly drops the query from a forwarded URI before it is logged, for every host.
+// A query can say what was asked for (on Plimsoll, which measure or test) or carry a
+// token, and a rejection needs neither to be diagnosed (PLIM-159).
+func pathOnly(uri string) string {
+	path, _, _ := strings.Cut(uri, "?")
+	return path
 }
 
 // canonicalHost normalises a Host/X-Forwarded-Host for map lookup: lowercased,

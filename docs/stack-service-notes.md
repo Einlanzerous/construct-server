@@ -8,8 +8,26 @@ this file keeps the rationale and per-service specifics.
 (PLIM-8). First init only, unlike the script below. That cluster has its own admin
 role (`private_admin`, not `postgres`), no published port, and sits on the internal
 `private_db_net`, not `construct_net`; it is backed up as label `private`. Plimsoll
-(port 4016, PLIM-7) is its only client, and must never get a router, tunnel, public
+(port 4016, PLIM-7) is its only client. It must never get a router, tunnel, public
 hostname or Access app.
+
+Plimsoll itself has one public route (PLIM-146, which replaced the earlier
+no-public-route rule): `plimsoll.zerogravity.industries`, through the tunnel and
+Traefik's `internal` entrypoint, behind the reusable `Self-Only` Access policy and
+`cf-access-jwt`. The Access application is hand-made (Purser has no Self-Only shape,
+SERV-410), with Managed OAuth on for the phone app; DNS and the tunnel route are
+`purser provision-service --access none`. The app verifies the assertion itself
+(PLIM-157; `PLIMSOLL_CF_ACCESS_*`). No `-direct` host, `public` router, Bypass or
+service-auth policy, or wider policy. Port 4016 is bound to loopback, so with the edge
+down it is reachable only from the box or over SSH. Cloudflare terminates TLS, so what
+the app serves passes through its edge in readable form.
+
+**Logs.** The router has access logging off, because Plimsoll's query strings can name
+a measure or a test. **cloudflared's log can name them too**, for a failing or
+abandoned request: treat it as health data and do not print it (Plimsoll invariant 3).
+`scripts/check-plimsoll-sandbox.py` (CI, `plimsoll-sandbox.yml`) fails on a changed
+route, a changed port binding, or anything on the edge reaching `plimsoll-llm` or
+`postgres-private`.
 
 ## `plimsoll-llm`
 

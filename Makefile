@@ -889,8 +889,9 @@ comfy-gpu:
 
 # Fail on any drift from the sandbox's allowlisted configuration: the plimsoll_ai
 # network's options and members, plimsoll-llm's ports, networks, env, devices, logging
-# and limits, and the shared ollama's mem_limit. Reads the tracked compose file only.
+# and limits, and the shared ollama's mem_limit. Reads tracked config only.
 # CI runs it on every change (plimsoll-sandbox.yml).
+# It also holds plimsoll's one public route and loopback port (PLIM-159).
 # Usage: make plimsoll-sandbox-check
 plimsoll-sandbox-check:
 	@./scripts/check-plimsoll-sandbox.py docker-compose.yml

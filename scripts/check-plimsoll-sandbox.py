@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""check-plimsoll-sandbox.py — keep Plimsoll's model sandbox isolated on every change (PLIM-14).
+"""check-plimsoll-sandbox.py — keep Plimsoll's model sandbox isolated on every change (PLIM-14),
+and its one public route the shape it was approved in (PLIM-146, PLIM-159).
 
 plimsoll-llm sees health facts in its prompts. What keeps them in is configuration,
 and configuration drifts one reasonable-looking edit at a time: a port published to
@@ -31,13 +32,25 @@ It fails when:
     `docker network inspect` still lists two members;
   * the shared ollama service loses its mem_limit (PLIM-14 ruling 6).
 
+The edge, read from the compose file and every file in Traefik's dynamic directory:
+
+  * plimsoll publishes anything but 127.0.0.1:4016, or uses network_mode;
+  * anything in the dynamic config names plimsoll-llm or postgres-private;
+  * the `plimsoll` router is not exactly: entrypoint `internal`, the one exact Host,
+    middleware cf-access-jwt, access logs off, service `plimsoll`, and no other key;
+  * the `plimsoll` service is not exactly the one backend, http://plimsoll:4016;
+  * plimsoll is named anywhere else there (a second router, a -direct host, a second
+    service or a middleware that reaches it).
+
 It proves configuration only. That the running network behaves is
 `make plimsoll-llm-isolation`'s job; that the logs hold no prompt is
 `make plimsoll-llm-canary`'s. scripts/test/test_check_plimsoll_sandbox.py proves
 every failure above fires.
 
 Usage:
-  scripts/check-plimsoll-sandbox.py [docker-compose.yml]
+  scripts/check-plimsoll-sandbox.py [docker-compose.yml [traefik-dynamic-dir]]
+
+The directory defaults to this repository's config/traefik/dynamic.
 
 Exit codes:
   0  the sandbox configuration holds
@@ -45,6 +58,7 @@ Exit codes:
   2  usage / missing dependency / unreadable file
 """
 
+import os
 import sys
 
 try:
@@ -59,6 +73,21 @@ CLIENT = "plimsoll"
 SHARED = "ollama"
 MEMBERS = {CLIENT, SANDBOX}
 MODELS_TARGET = "/models"
+
+DYNAMIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "traefik", "dynamic")
+# Loopback only: the edge is the way in, and this is what is left when the edge is down.
+CLIENT_PORTS = ["127.0.0.1:4016:4016"]
+# Nothing on the edge may name these, whatever the shape.
+OFF_EDGE = (SANDBOX, "postgres-private")
+# The one route, key for key. Access logs are off because queries can name a measure.
+ROUTER = {
+    "entryPoints": ["internal"],
+    "rule": "Host(`plimsoll.zerogravity.industries`)",
+    "service": CLIENT,
+    "middlewares": ["cf-access-jwt"],
+    "observability": {"accessLogs": False},
+}
+BACKEND = {"loadBalancer": {"servers": [{"url": "http://plimsoll:4016"}]}}
 
 # Exactly these keys, with these values where a value is load-bearing (None: any
 # value). Anything else fails, which is what makes a debug, log-level or GIN_MODE
@@ -132,6 +161,85 @@ def device_pairs(devices):
 
 def truthy(v):
     return v is True or str(v).lower() == "true"
+
+
+def strings(node, path=()):
+    """Every key and string value in a parsed document, with where it sits."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield path + (str(key),), str(key)
+            yield from strings(value, path + (str(key),))
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from strings(value, path + (str(i),))
+    elif isinstance(node, str):
+        yield path, node
+
+
+def check_edge(compose, docs):
+    """The one public route. `docs` is {file name: parsed dynamic config}."""
+    problems = []
+    svc = (compose.get("services") or {}).get(CLIENT) or {}
+    if svc.get("ports") != CLIENT_PORTS:
+        problems.append(f"{CLIENT} ports are {svc.get('ports')}; must be exactly {CLIENT_PORTS}")
+    if svc.get("network_mode"):
+        problems.append(f"{CLIENT} sets network_mode, which goes round its port binding")
+
+    wanted = {("http", "routers", CLIENT): ("router", ROUTER),
+              ("http", "services", CLIENT): ("service", BACKEND)}
+    found = {where: 0 for where in wanted}
+    for name, doc in sorted(docs.items()):
+        for where, (kind, want) in wanted.items():
+            node = doc
+            for key in where:
+                node = (node or {}).get(key)
+            if node is None:
+                continue
+            found[where] += 1
+            node = node if isinstance(node, dict) else {}
+            for key in sorted(set(node) | set(want)):
+                if node.get(key) != want.get(key):
+                    must = f"must be {want[key]}" if key in want else "it may not be set"
+                    problems.append(f"{name}: {kind} {CLIENT} {key} is {node.get(key)!r}; {must}")
+
+        seen = set()
+        for path, text in strings(doc):
+            low = text.lower()
+            where = ".".join(path)
+            for target in OFF_EDGE:
+                if target in low and (where, target) not in seen:
+                    seen.add((where, target))
+                    problems.append(f"{name}: {where} names {target}, which never goes on the edge")
+            # The two allowed entries were compared whole above.
+            if path[:3] in wanted or any(t in low for t in OFF_EDGE):
+                continue
+            if CLIENT in low and (where, CLIENT) not in seen:
+                seen.add((where, CLIENT))
+                problems.append(f"{name}: {where} names {CLIENT} outside its one router and service")
+
+    for where, (kind, _) in wanted.items():
+        if found[where] != 1:
+            problems.append(f"{kind} {CLIENT} is defined {found[where]} times in the dynamic config; must be once")
+    return problems
+
+
+def load_dynamic(directory):
+    """Every file Traefik's file provider would read from the directory."""
+    docs = {}
+
+    def fail(err):
+        raise err
+
+    for base, _, files in os.walk(directory, onerror=fail):
+        for f in sorted(files):
+            path = os.path.join(base, f)
+            name = os.path.relpath(path, directory)
+            if f.lower().endswith(".toml"):
+                raise OSError(f"{name}: this check reads YAML only")
+            if f.lower().endswith((".yml", ".yaml")):
+                with open(path, encoding="utf-8") as fh:
+                    docs[name] = yaml.safe_load(fh) or {}
+    return docs
 
 
 def check(compose):
@@ -248,22 +356,24 @@ def check(compose):
 
 def main(argv):
     path = argv[1] if len(argv) > 1 else "docker-compose.yml"
-    if len(argv) > 2:
+    directory = argv[2] if len(argv) > 2 else DYNAMIC_DIR
+    if len(argv) > 3:
         print(__doc__.split("Usage:")[1].split("Exit codes:")[0].strip(), file=sys.stderr)
         return 2
     try:
         with open(path, encoding="utf-8") as fh:
-            compose = yaml.safe_load(fh)
+            compose = yaml.safe_load(fh) or {}
+        docs = load_dynamic(directory)
     except (OSError, yaml.YAMLError) as err:
-        print(f"ERROR: cannot read {path}: {err}", file=sys.stderr)
+        print(f"ERROR: cannot read {path} or {directory}: {err}", file=sys.stderr)
         return 2
-    problems = check(compose or {})
+    problems = check(compose) + check_edge(compose, docs)
     if problems:
         for p in problems:
             print(f"FAIL: {p}")
-        print(f"\n{len(problems)} problem(s) with the Plimsoll model sandbox (PLIM-14).")
+        print(f"\n{len(problems)} problem(s) with the Plimsoll sandbox or its route (PLIM-14, PLIM-159).")
         return 1
-    print(f"OK: {NETWORK}, {SANDBOX} and the shared instance's ceiling hold.")
+    print(f"OK: {NETWORK}, {SANDBOX}, the shared instance's ceiling and {CLIENT}'s one route hold.")
     return 0
 
 
