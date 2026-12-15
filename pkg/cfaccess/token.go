@@ -40,6 +40,34 @@ type Claims struct {
 	// only for the latter.
 	Kind       PrincipalKind
 	CommonName string
+
+	// OAuth is set when the assertion carries an `oauth` claim, which Cloudflare
+	// adds for a Managed OAuth client and not for a browser (SERV-477). Nil means
+	// the claim was absent or null. It changes no verification outcome: a consumer
+	// that treats a browser session differently from a client's reads it.
+	OAuth *OAuthClient
+}
+
+// OAuthClient is the Managed OAuth client an assertion was issued to. A field is
+// empty when the claim did not carry it as a string: the presence of the claim,
+// not its contents, is what says the caller is a client.
+type OAuthClient struct {
+	// ClientID changes with every dynamic registration, so don't pin it.
+	ClientID    string
+	RedirectURI string
+}
+
+// oauthClient reads the raw `oauth` claim. Whatever shape it has, being there
+// counts: a consumer refusing clients must not be opened by one it can't parse.
+func oauthClient(raw json.RawMessage) *OAuthClient {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var fields map[string]any
+	_ = json.Unmarshal(raw, &fields)
+	id, _ := fields["client_id"].(string)
+	uri, _ := fields["client_redirect_uri"].(string)
+	return &OAuthClient{ClientID: id, RedirectURI: uri}
 }
 
 // PrincipalKind says what sort of caller an assertion identifies. It is the
@@ -110,6 +138,8 @@ type accessClaims struct {
 	// CommonName is the service-token principal (Cloudflare's `common_name`),
 	// read only to implement Config.RequirePrincipal.
 	CommonName string `json:"common_name"`
+	// OAuth is kept raw, so an unexpected shape can't fail verification.
+	OAuth json.RawMessage `json:"oauth"`
 }
 
 // decodeSegment decodes one JOSE segment. Base64URL WITHOUT padding is what the
