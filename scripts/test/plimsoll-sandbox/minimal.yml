@@ -9,6 +9,8 @@ services:
     image: example/open-webui
   plimsoll:
     image: example/plimsoll
+    ports:
+      - "127.0.0.1:4016:4016"
     networks:
       construct_net:
       private_db_net:

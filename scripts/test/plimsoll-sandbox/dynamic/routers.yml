@@ -1,0 +1,29 @@
+# The edge half of the fixture (PLIM-159): the one route check-plimsoll-sandbox.py
+# allows, beside an unrelated one. The test drifts it; Traefik never loads it.
+http:
+  routers:
+    plimsoll:
+      entryPoints:
+        - internal
+      rule: "Host(`plimsoll.zerogravity.industries`)"
+      service: plimsoll
+      middlewares:
+        - cf-access-jwt
+      observability:
+        accessLogs: false
+    other:
+      entryPoints:
+        - internal
+      rule: "Host(`other.example`)"
+      service: other
+      middlewares:
+        - cf-access-jwt
+  services:
+    plimsoll:
+      loadBalancer:
+        servers:
+          - url: "http://plimsoll:4016"
+    other:
+      loadBalancer:
+        servers:
+          - url: "http://other:80"

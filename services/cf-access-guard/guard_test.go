@@ -29,6 +29,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -430,5 +431,26 @@ func TestSubjectComesFromTheVerifiedTokenOnly(t *testing.T) {
 	}
 	if got := rec.Header().Get(subjectHeader); got != "" {
 		t.Fatalf("audit-allowed unverified request got %s = %q", subjectHeader, got)
+	}
+}
+
+// The rejection line records which path was refused and never the query, on every host
+// (PLIM-159): a query can name what was asked for or carry a token.
+func TestRejectionLogDropsTheQuery(t *testing.T) {
+	for _, m := range []mode{modeEnforce, modeAudit} {
+		g := testGuard(t, m, true)
+		var out bytes.Buffer
+		g.log = slog.New(slog.NewTextHandler(&out, nil))
+		req := verifyRequest(switchyardHost, "")
+		req.Header.Set("X-Forwarded-Uri", "/api/things?series=SYNTHETIC-MARKER&next=?SYNTHETIC-SECOND")
+		g.handleVerify(httptest.NewRecorder(), req)
+
+		line := out.String()
+		if !strings.Contains(line, "path=/api/things ") {
+			t.Errorf("%s: rejection line has no bare path: %s", m, line)
+		}
+		if strings.Contains(line, "SYNTHETIC") || strings.Contains(line, "series") {
+			t.Errorf("%s: rejection line carries the query: %s", m, line)
+		}
 	}
 }

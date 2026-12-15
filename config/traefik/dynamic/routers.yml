@@ -756,6 +756,25 @@ http:
       middlewares:
         - cf-access-jwt
 
+    # Plimsoll (PLIM-146 / PLIM-159): one person's health data, tunneled, behind the
+    # reusable Self-Only Access policy. `internal` ONLY: no `-direct` router, no router on
+    # `public`, no second router. The app verifies the assertion again itself (PLIM-157).
+    #
+    # Access logging is OFF for this router, unlike every other here: the access log
+    # records the query string, and Plimsoll's queries can name a measure or a test. The
+    # cost is that Satlink's per-host rollup has no row for this host.
+    #
+    # scripts/check-plimsoll-sandbox.py fails CI on any other shape.
+    plimsoll:
+      entryPoints:
+        - internal
+      rule: "Host(`plimsoll.zerogravity.industries`)"
+      service: plimsoll
+      middlewares:
+        - cf-access-jwt
+      observability:
+        accessLogs: false
+
     # THE SECOND EXEMPTION from origin auth (PCAD-5 / IDEA-22), whole-host where
     # the webhook's is exact-Path — so state plainly what that costs: everything
     # placard serves is reachable by anything that can reach the entrypoint.
@@ -981,6 +1000,13 @@ http:
         # equal the port in codedrip's host/codedrip.service.
         servers:
           - url: "http://host.docker.internal:4022"
+
+    plimsoll:
+      loadBalancer:
+        # One Go binary on :4016. Literal because the file provider does not expand
+        # compose variables; it must equal PLIMSOLL_PORT on the plimsoll service.
+        servers:
+          - url: "http://plimsoll:4016"
 
     # Never actually reached — deny-all returns 403 first. Present only because a
     # Traefik router requires a service reference.
