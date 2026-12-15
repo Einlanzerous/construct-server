@@ -353,6 +353,7 @@ func (v *Verifier) VerifyAudience(ctx context.Context, token string, audiences .
 		Issuer:   claims.Iss,
 		Audience: []string(claims.Aud),
 		Expires:  exp,
+		OAuth:    oauthClient(claims.OAuth),
 	}
 	if claims.Nbf != 0 {
 		out.NotBefore = time.Unix(claims.Nbf, 0)

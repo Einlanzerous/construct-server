@@ -721,3 +721,39 @@ func TestTheModulusFloorMeasuresTheKeyNotTheEncoding(t *testing.T) {
 		})
 	}
 }
+
+// The claim's presence is the fact a consumer acts on, so it survives any shape.
+func TestOAuthClaimIsReported(t *testing.T) {
+	c := &clock{t: time.Unix(1_700_000_000, 0).UTC()}
+	cs := newCertsServer(t, goodJWKS(t))
+	v := newTestVerifier(t, cs, c, nil)
+
+	verify := func(over map[string]any) *OAuthClient {
+		t.Helper()
+		got, err := v.Verify(context.Background(), token(t, with(claimsAt(c.now()), over)))
+		if err != nil {
+			t.Fatalf("%v: %v", over, err)
+		}
+		return got.OAuth
+	}
+
+	for name, over := range map[string]map[string]any{"absent": {}, "null": {"oauth": nil}} {
+		if got := verify(over); got != nil {
+			t.Errorf("%s: %+v, want nil", name, got)
+		}
+	}
+	want := OAuthClient{ClientID: "synthetic-client", RedirectURI: "com.example.app:/callback"}
+	if got := verify(map[string]any{"oauth": map[string]any{
+		"client_id": want.ClientID, "client_redirect_uri": want.RedirectURI,
+	}}); got == nil || *got != want {
+		t.Errorf("object: %+v, want %+v", got, want)
+	}
+	for name, claim := range map[string]any{
+		"empty object": map[string]any{}, "string": "yes", "false": false, "number": 0,
+		"array": []any{}, "wrong field types": map[string]any{"client_id": 7},
+	} {
+		if got := verify(map[string]any{"oauth": claim}); got == nil || *got != (OAuthClient{}) {
+			t.Errorf("%s: %+v, want an empty client", name, got)
+		}
+	}
+}
