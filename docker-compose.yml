@@ -2950,6 +2950,12 @@ services:
       - SEXTANT_CF_ACCESS_GATEWAY_AUD=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6
       - SEXTANT_CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       - SEXTANT_MCP_PORT=4023
+      # Who the listener serves (SERV-484): only this email, whatever else Heitan's
+      # Access policy admits. Bare passthrough, no `${...:-default}`: an unset value
+      # makes sextant refuse everyone, which is the safe failure. The address is
+      # personal and this repo is public, so it lives in PROD_ENV_FILE (signet, key
+      # in required-env-keys.txt), never here.
+      - SEXTANT_OWNER_EMAIL=${SEXTANT_OWNER_EMAIL}
     # THE ONE env_file IN THIS STACK, and a new pattern here (SXT-1 Ruling 5), so
     # the reasoning is written out. The figures about one person — the comp floor,
     # the onsite premium, the manager comp gate — and the ratios sextant applies
