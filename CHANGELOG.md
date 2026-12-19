@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.47.0](https://github.com/Einlanzerous/construct-server/compare/v4.46.0...v4.47.0) (2026-12-19)
+
+
+### Features
+
+* **catenary:** pass the estate ASR token to catenary (CANT-71) ([#374](https://github.com/Einlanzerous/construct-server/issues/374)) ([e29b7b7](https://github.com/Einlanzerous/construct-server/commit/e29b7b72a6bdff6623d8cef6121057f9de871084))
+* **cfaccess:** return the oauth claim on verified assertions (SERV-477) ([#377](https://github.com/Einlanzerous/construct-server/issues/377)) ([8f4b28a](https://github.com/Einlanzerous/construct-server/commit/8f4b28a66f86f54fd53ad533a5a8c013ea516c0e))
+* **plimsoll:** route Plimsoll behind Cloudflare Access (PLIM-159) ([#376](https://github.com/Einlanzerous/construct-server/issues/376)) ([14a37cc](https://github.com/Einlanzerous/construct-server/commit/14a37cc0750ec21d55feb587c4615b34730bbbad))
+* **sextant:** pass SEXTANT_OWNER_EMAIL so the MCP listener serves only the owner (SERV-484) ([#379](https://github.com/Einlanzerous/construct-server/issues/379)) ([a61d602](https://github.com/Einlanzerous/construct-server/commit/a61d6029dc3b5ccd418a59d385590e04b5e1371d))
+* **sextant:** turn on the MCP write tools with SEXTANT_MCP_WRITE (SERV-486) ([#380](https://github.com/Einlanzerous/construct-server/issues/380)) ([6e68af4](https://github.com/Einlanzerous/construct-server/commit/6e68af44ecba04f150bffed27f8b2f81de686021))
+
+
+### Bug Fixes
+
+* **uptime-kuma:** retire Uptime Kuma now Satlink posts the alerts (SERV-473) ([#373](https://github.com/Einlanzerous/construct-server/issues/373)) ([6e39725](https://github.com/Einlanzerous/construct-server/commit/6e397251bd60a7ba2b6092ff13d5dacb38495ca2))
+
 ## [4.46.0](https://github.com/Einlanzerous/construct-server/compare/v4.45.0...v4.46.0) (2026-12-14)
 
 
