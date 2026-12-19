@@ -2950,6 +2950,10 @@ services:
       - SEXTANT_CF_ACCESS_GATEWAY_AUD=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6
       - SEXTANT_CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       - SEXTANT_MCP_PORT=4023
+      # The write tools (SXT-115): application_state_set and role_verdict_set,
+      # registered only while this is on. Off is sextant's default. Heitan's
+      # allowlist decides separately whether a caller is offered them (SXT-116).
+      - SEXTANT_MCP_WRITE=1
       # Who the listener serves (SERV-484): only this email, whatever else Heitan's
       # Access policy admits. Bare passthrough, no `${...:-default}`: an unset value
       # makes sextant refuse everyone, which is the safe failure. The address is
