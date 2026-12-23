@@ -286,6 +286,32 @@ is on.
 own token. Two host jobs with two configs writing one ledger is how they disagree
 at 3am with nothing to say which was stale.
 
+### An app with a UI shows its version to the person using it
+
+**What `/healthz` tells the ledger, the screen tells the user.** Every service or
+app with a user interface shows the version it is running, once the user is
+signed in, so "is this the new build?" is answered by looking, not by asking an
+agent to curl something.
+
+- **One source.** The UI reads the value the service reports at `/healthz` (a
+  native app reads its own build version; a static bundle released on its own
+  reads the build-time stamp its release workflow sets, the same value it puts
+  in `org.opencontainers.image.version`). It is never typed into the frontend a
+  second time, so the label cannot disagree with what the ledger observes. A
+  failed read shows nothing and raises no error.
+- **Placement.** The bottom of the sidebar or the footer, directly above the
+  account control when there is one. A native app puts it on its settings or
+  about screen. It is mono, small and quiet: present, not a feature.
+- **Display.** A `v` may be added to a semver value for reading (`v0.23.1`); a
+  sentinel (`dev`, `static`) is shown as reported. The reported value stays bare
+  semver, as above.
+- **The sign-in screen is exempt.** A public bundle that carries no content has
+  no reason to carry a version.
+
+A frontend that ships from its backend's release shows that release's version.
+Existing apps adopt this when they next change their UI; it is not a reason to
+open a release on its own.
+
 ### Registering the service
 
 **Shipping the endpoint is not sufficient, and this is the step everyone misses.**
