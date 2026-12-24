@@ -22,6 +22,7 @@ every adopter in it, so the wave size is the number of simultaneous restarts.
 | C | switchyard (24 h rate-limit check) | merged (SATL-73); see "Wave C" |
 | D | traefik (short edge outage, about 12 s) | this change (SATL-74); see "Wave D" |
 | (none) | heitan | on the anchor from its first deploy (SERV-268), so no wave; a new service restarts only itself |
+| (none) | alembic | on the anchor from its first deploy (ALMB-10), as heitan |
 | E | postgres | **DEFERRED** (ruling 3), see the cascade note |
 
 **Never** plimsoll or plimsoll-llm: `scripts/check-plimsoll-llm-canary.sh` requires them to log

@@ -188,3 +188,6 @@ SATLINK_ALERT_HANDLE
 GENZO_TRESTLE_TOKEN
 TRESTLE_GENZO_TOKENS
 GENZO_OWNER_EMAILS
+
+# --- alembic (ALMB-10): the owner allowlist. Blank refuses the container's boot. ---
+ALEMBIC_OWNER_EMAILS

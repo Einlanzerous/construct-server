@@ -3042,6 +3042,63 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # --- ALEMBIC (video distiller: YouTube link in, verdict, claims and segments out) — ALMB-10 ---
+  # One static Go binary with a Vue app embedded, plus the pinned yt-dlp the image carries
+  # (published by the alembic repo). State is the `alembic` database on the shared postgres;
+  # it migrates itself at boot, after refusing to serve if its role can reach any other
+  # database (db/init-db.sh, ALMB-9). It stores no video or audio, so there is no volume.
+  #
+  # NOT DEPLOYABLE until CF_ACCESS_AUD below is a real tag. ALMB-38 (the owner's: Access
+  # application, `internal` router with cf-access-jwt, tunnel hostname) creates it, and
+  # check-edge-auth.sh, a deploy gate, fails while this service carries a tag that is not in
+  # cf-access-guard's CF_ACCESS_AUD_MAP. So the tag, the map entry and the router land
+  # together. This block adds no router and no hostname.
+  #
+  # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in the
+  # delivery ledger from the deploy root, never with --allow-no-version:
+  #   ./scripts/register-delivery-service.sh alembic 4031
+  alembic:
+    image: ghcr.io/einlanzerous/alembic:${ALEMBIC_TAG:-latest}
+    container_name: alembic
+    restart: unless-stopped
+    # Loopback only, for operators on the box (arcus's and trestle's shape): never on the
+    # LAN. It opens no data, because the app verifies the Access assertion itself on every
+    # /api/ request; the probes and the static shell are all that answer without one.
+    ports:
+      - "127.0.0.1:4031:4031"
+    environment:
+      - ALEMBIC_PORT=4031
+      # Keyword/value with the password single-quoted, as genzo and sextant: no character
+      # in it needs URL-escaping.
+      - ALEMBIC_DATABASE_URL=host=postgres port=5432 user=alembic password='${ALEMBIC_DB_PASSWORD}' dbname=alembic sslmode=disable
+      # Cloudflare Access, verified in the app. serve REFUSES TO BOOT without all three.
+      # ALEMBIC_DEV_NO_AUTH and ALEMBIC_BIND_ADDR are never set here. Team domain and AUD are
+      # public identifiers; the owner allowlist is an email address and comes from the vault.
+      - CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - CF_ACCESS_AUD=__ALEMBIC_ACCESS_AUD__
+      - ALEMBIC_OWNER_EMAILS=${ALEMBIC_OWNER_EMAILS}
+      # The shared model server; the model is Alembic's default (gemma4:31b).
+      - ALEMBIC_OLLAMA_URL=http://ollama:11434
+      # Left out on purpose. ALEMBIC_ASR_URL and ALEMBIC_ASR_TOKEN: a video without captions
+      # fails instead of being transcribed until CHRN-183 is fixed and Alembic has a client
+      # token of its own. ALEMBIC_GPU_YIELD: off until the owner takes ALMB-17's measurement.
+      # ALEMBIC_YTDLP_BIN: the image sets it.
+    networks:
+      - construct_net
+    # Plain ordering: it exits on an unreachable database and `restart` brings it back.
+    depends_on:
+      - postgres
+    # /healthz, never /readyz, which answers 503 on a database blip.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4031/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Must EXCEED the binary's fixed 10s shutdown grace.
+    stop_grace_period: 30s
+    logging: *journald-logging
+
   # --- SATLINK (estate health dashboard) — SERV-295 / SATL-15 ---
   # Bun + Hono + a Vue SPA in one image (published by the satlink repo). It reads
   # the estate rather than serving it: the Traefik access log, Postgres stats, the
