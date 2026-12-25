@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# test-assert-sextant-env.sh — cases for scripts/assert-sextant-env.sh (SXT-97): the optional
-# secret SEXTANT_PROFILE_KEY absent / present / empty, an unknown extra key, a missing figure,
-# and that no value ever reaches the output.
+# test-assert-sextant-env.sh — cases for scripts/assert-sextant-env.sh (SXT-97, SXT-162):
+# each optional key (SEXTANT_PROFILE_KEY, SEXTANT_UNMARKED_TITLE_COMP_KEEP) absent / present /
+# empty, an unknown extra key, a missing figure, and that no value ever reaches the output.
 set -euo pipefail
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/assert-sextant-env.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -34,6 +34,14 @@ run "unknown extra key fails by name"        1 "${FIGS}SEXTANT_SNAPSHOT_AT=$CANA
 run "extra key fails even with the key"      1 "${FIGS}SEXTANT_PROFILE_KEY=$CANARY"$'\n'"SEXTANT_OTHER=$CANARY"$'\n' "SEXTANT_OTHER"
 run "missing figure fails by name"           1 "$(printf '%s' "$FIGS" | grep -v ONSITE_PREMIUM)"$'\n' "SEXTANT_ONSITE_PREMIUM"
 run "missing figure fails even with the key" 1 "$(printf '%s' "$FIGS" | grep -v LIFT_FULL)"$'\n'"SEXTANT_PROFILE_KEY=$CANARY"$'\n' "SEXTANT_DESIGN_LIFT_FULL"
+# SXT-162: "optional" means BOTH of the first two pass. Moving the key to `want` turns the
+# first one red.
+KEEP="SEXTANT_UNMARKED_TITLE_COMP_KEEP"
+run "unmarked-title key absent passes"       0 "${FIGS}SEXTANT_PROFILE_KEY=$CANARY"$'\n'
+run "unmarked-title key present passes"      0 "${FIGS}SEXTANT_PROFILE_KEY=$CANARY"$'\n'"$KEEP=$CANARY"$'\n'
+run "unmarked-title key without profile key" 0 "${FIGS}$KEEP=$CANARY"$'\n'
+run "unmarked-title key empty fails"         1 "${FIGS}$KEEP="$'\n' "$KEEP"
+run "extra key fails with unmarked-title"    1 "${FIGS}$KEEP=$CANARY"$'\n'"SEXTANT_OTHER=$CANARY"$'\n' "SEXTANT_OTHER"
 rc=0; "$SCRIPT" "$T/nope" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 1 ] && ok "missing file fails" || fail "missing file (rc $rc)"
 

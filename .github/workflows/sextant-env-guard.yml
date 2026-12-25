@@ -23,5 +23,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: The guard accepts the optional secret, rejects unknown keys and missing figures, and prints no value
+      - name: The guard accepts the optional keys, rejects unknown keys and missing figures, and prints no value
         run: ./scripts/test/test-assert-sextant-env.sh
