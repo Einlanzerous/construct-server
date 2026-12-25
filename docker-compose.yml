@@ -78,7 +78,7 @@ x-journald-logging: &journald-logging
 services:
   # --- AI & LLM STACK ---
   ollama:
-    image: ollama/ollama:rocm@sha256:b5d0813b23540019b2a40d70af6531b1d76e5ebcbf17899e5922445c627b6063
+    image: ollama/ollama:0.40.25-rocm@sha256:8fe02f1eac700d5149e154bb9ac9297ef192abaff0e0756a39912c8961d13e07
     container_name: ollama
     restart: unless-stopped
     ports:
@@ -160,7 +160,7 @@ services:
   # verified on this card. If the first deploy's healthcheck fails on a ROCm write or
   # a capability, drop the offending line and say so in the PR, not silently.
   plimsoll-llm:
-    image: ollama/ollama:rocm@sha256:b5d0813b23540019b2a40d70af6531b1d76e5ebcbf17899e5922445c627b6063
+    image: ollama/ollama:0.40.25-rocm@sha256:8fe02f1eac700d5149e154bb9ac9297ef192abaff0e0756a39912c8961d13e07
     container_name: plimsoll-llm
     restart: unless-stopped
     environment:
