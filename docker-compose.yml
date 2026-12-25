@@ -151,6 +151,8 @@ services:
   #   crashes Ollama at start (it mkdirs /models/blobs), which would turn
   #   assert-healthy red on every deploy until seeded. `make plimsoll-llm-seed`
   #   creates the volume itself, so it runs from a checkout before the merge.
+  # - RE-SEED BEFORE THE IMAGE PIN MOVES too: a new Ollama can want something new in the
+  #   store that it cannot create read-only (0.40 wants manifests-v2, SERV-501).
   #
   # The image MUST stay the same pin as `ollama` above, so a seeded blob is read by
   # the version that wrote it. scripts/check-plimsoll-sandbox.py fails CI on any drift

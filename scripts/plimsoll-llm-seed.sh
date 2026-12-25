@@ -16,6 +16,12 @@
 #      into place only if its sha256 matches its name. A blob already present is
 #      re-hashed rather than trusted, so a half-written copy from an interrupted run
 #      is replaced, not served.
+#   5. An empty `manifests-v2` directory is created beside `manifests`. Ollama 0.40
+#      looks there first and creates it if it is missing, which a read-only store
+#      refuses, so without it every request that names or lists a model answers 500
+#      (SERV-501). Empty is enough: Ollama then falls back to `manifests`. An entry
+#      there would be served INSTEAD of the verified manifest, so if anything is in it
+#      the seed refuses, before writing.
 #
 # plimsoll-llm mounts the result read-only with OLLAMA_NOPRUNE=1, and Plimsoll's
 # readiness check refuses any other digest, so this is the only way a model reaches
@@ -127,7 +133,10 @@ docker run --rm --network none \
 		[ "$got" = "$DIGEST" ] || { echo "FAIL: the shared manifest digest is $got, not the pinned digest"; exit 1; }
 		blobs=$(grep -o "\"digest\":\"sha256:[0-9a-f]\{64\}\"" "$src/$MANIFEST" | sed "s/.*sha256:\([0-9a-f]*\)\"/\1/" | sort -u)
 		[ -n "$blobs" ] || { echo "FAIL: the manifest names no blobs"; exit 1; }
-		mkdir -p "$dst/blobs" "$dst/$(dirname "$MANIFEST")"
+		if [ -n "$(find "$dst/manifests-v2" ! -type d 2>/dev/null | head -n1)" ]; then
+			echo "FAIL: the destination manifests-v2 is not empty; Ollama would serve it over the pinned manifest"; exit 1
+		fi
+		mkdir -p "$dst/blobs" "$dst/$(dirname "$MANIFEST")" "$dst/manifests-v2"
 		n=0
 		for b in $blobs; do
 			n=$((n + 1))

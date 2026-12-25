@@ -915,7 +915,9 @@ plimsoll-llm-seed:
 	@COMPOSE_FILE=$(CURDIR)/docker-compose.yml ./scripts/plimsoll-llm-seed.sh
 
 # Prove the seed refuses a wrong digest, a corrupted blob and a missing one, against
-# small fake models in temp directories. Touches no estate volume.
+# small fake models in temp directories, and that the Ollama image pinned here serves a
+# freshly seeded store mounted read-only (SERV-501). Touches no estate volume. Run it
+# when the image pin moves.
 # Usage: make plimsoll-llm-seed-test
 plimsoll-llm-seed-test:
 	@./scripts/test/test-plimsoll-llm-seed.sh

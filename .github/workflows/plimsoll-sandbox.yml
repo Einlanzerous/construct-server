@@ -14,7 +14,9 @@ name: Plimsoll sandbox
 # Hosted runner on purpose: this reads tracked files only, needs nothing from the
 # box, and should still report when the self-hosted runner is busy or down. The
 # seed test needs docker, which the hosted image has; it uses fake models in temp
-# directories and no estate volume.
+# directories and no estate volume. It also starts the pinned Ollama on a store the
+# seed wrote, read-only, so an image bump that needs more from the store fails here and
+# not in a deploy (SERV-501).
 
 on:
   pull_request:
@@ -55,5 +57,5 @@ jobs:
       - name: The check still fails on every drift it claims to catch
         run: python3 scripts/test/test_check_plimsoll_sandbox.py
 
-      - name: The seed refuses a wrong digest, a corrupted blob and a missing one
+      - name: The seed refuses bad input, and the pinned Ollama serves its store read-only
         run: ./scripts/test/test-plimsoll-llm-seed.sh

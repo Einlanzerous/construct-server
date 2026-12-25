@@ -40,7 +40,14 @@ the list (never `OLLAMA_DEBUG`), the discrete GPU only, capped `json-file` logs,
 the same reason (PLIM-14 ruling 6). Weights arrive only through `make plimsoll-llm-seed`
 (digest-verified copy from the shared volume, `--network none`), which must run
 **before** the deploy that adds the service or moves the pin: an empty read-only
-models volume crashes Ollama at start and keeps `assert-healthy` red. `deploy.yml` runs
+models volume crashes Ollama at start and keeps `assert-healthy` red. Ollama 0.40 also
+needs a `manifests-v2` directory in the store and answers 500 when it cannot create it;
+the seed makes an empty one, which is enough, and refuses a non-empty one, because an
+entry there takes precedence over the verified manifest (SERV-501). Its other new
+directory, `metadata`, is an optional cache whose failed writes are ignored. To check a
+new image, use a store only the seed has written (`make plimsoll-llm-seed-test`), never
+the shared volume mounted read-only: the shared Ollama has already created what the new
+version wants there. `deploy.yml` runs
 `scripts/check-plimsoll-llm-isolation.sh` after every deploy, and
 `make plimsoll-llm-canary` checks the logs after a live eval.
 
