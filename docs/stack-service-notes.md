@@ -71,6 +71,9 @@ for `CHRONICLE_TAG`**:
 `versions.env` declares it once as `CHRONICLE_TIER1_AUDIT_FLOOR`, `promote.yml`
 refuses a lower pin before committing it, and the gate step re-checks the running
 version so a hand-edited pin fails with a sentence rather than a usage error.
+Since ALMB-9 it provisions `alembic` (role and database, PUBLIC revoked). Alembic audits that
+role at its own boot and refuses to serve if it is a superuser, a member of another role, or
+named on any other database, so never widen it here.
 **One thing still opts out:**
 - **catenary** — `deploy/provision.sql` in its own repo, and deliberately never a
   migration: CANT-13 Ruling 3, because migrations run **as** the `catenary` role and

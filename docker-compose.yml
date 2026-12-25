@@ -519,6 +519,13 @@ services:
       # straight after and expect that run's health gate to fail, correctly. Be at a
       # terminal when it lands.
       - GENZO_DB_PASSWORD=${GENZO_DB_PASSWORD}
+      #
+      # ALEMBIC (ALMB-9): role and database `alembic`, PUBLIC revoked. Same mechanism and
+      # the same BUDGET FOR A RECREATE as the lines above: this `environment:` edit moves
+      # postgres's config hash, so the deploy that lands it recreates postgres; run `make
+      # force-recreate svc=switchyard` and `svc=interlock-worker` straight after and expect
+      # that run's health gate to fail, correctly. Be at a terminal when it lands.
+      - ALEMBIC_DB_PASSWORD=${ALEMBIC_DB_PASSWORD}
     networks:
       - construct_net
     healthcheck:

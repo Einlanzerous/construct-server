@@ -259,3 +259,21 @@ revoke_public satlink_test
 ensure_db genzo_user "$GENZO_DB_PASSWORD" genzo
 
 revoke_public genzo
+
+# --- Alembic (ALMB-9) ---
+#
+# Sextant's shape: bare role, owner only, PUBLIC revoked. The database holds one person's
+# keep and dismiss decisions on what they watched. The role name is load-bearing in the
+# ALEMBIC_DATABASE_URL that ALMB-10 adds. The password reaches this script from the
+# postgres container's environment (the ALEMBIC_DB_PASSWORD line on that service), and the
+# empty-password guard in ensure_db skips loudly without it.
+#
+# NEVER grant this role anything on another database, or membership in another role:
+# Alembic reads Chronicle and the wiki over HTTP only, and its boot audit refuses to serve
+# if the role is named on any database but its own. That includes an `alembic_test` here,
+# which is one more reason there is none: its tests run on a throwaway container.
+#
+# NOT in the backup must-dump floor yet: SERV-499 owns the backup side.
+ensure_db alembic "$ALEMBIC_DB_PASSWORD" alembic
+
+revoke_public alembic

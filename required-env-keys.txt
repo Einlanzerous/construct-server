@@ -25,6 +25,7 @@
 
 # --- shared postgres, and every per-service database role (db/init-db.sh) ---
 POSTGRES_PASSWORD
+ALEMBIC_DB_PASSWORD
 AMBER_DB_PASSWORD
 ARGOSY_DB_PASSWORD
 ASR_DB_PASSWORD
