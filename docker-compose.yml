@@ -3044,6 +3044,66 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # --- ALEMBIC (video distiller: YouTube link in, verdict, claims and segments out) — ALMB-10 ---
+  # One static Go binary with a Vue app embedded, plus the pinned yt-dlp the image carries
+  # (published by the alembic repo). State is the `alembic` database on the shared postgres;
+  # it migrates itself at boot, after refusing to serve if its role can reach any other
+  # database (db/init-db.sh, ALMB-9). It stores no video or audio, so there is no volume.
+  #
+  # ONE public route (ALMB-38): alembic.zerogravity.industries through the tunnel and
+  # Traefik's `internal` entrypoint with cf-access-jwt (routers.yml `alembic`). Owner only:
+  # the Access application's one policy is to be the reusable Self-Only, and the app
+  # refuses any other verified address (ALEMBIC_OWNER_EMAILS). `purser provision-service
+  # --access gated` puts the shared members group on the application, so never --apply that
+  # shape here again (SERV-410). No `public` router, no Bypass or service-auth policy.
+  #
+  # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in the
+  # delivery ledger from the deploy root, never with --allow-no-version:
+  #   ./scripts/register-delivery-service.sh alembic 4031
+  alembic:
+    image: ghcr.io/einlanzerous/alembic:${ALEMBIC_TAG:-latest}
+    container_name: alembic
+    restart: unless-stopped
+    # Loopback only, for operators on the box (arcus's and trestle's shape): never on the
+    # LAN. It opens no data, because the app verifies the Access assertion itself on every
+    # /api/ request; the probes and the static shell are all that answer without one.
+    ports:
+      - "127.0.0.1:4031:4031"
+    environment:
+      - ALEMBIC_PORT=4031
+      # Keyword/value with the password single-quoted, as genzo and sextant: no character
+      # in it needs URL-escaping.
+      - ALEMBIC_DATABASE_URL=host=postgres port=5432 user=alembic password='${ALEMBIC_DB_PASSWORD}' dbname=alembic sslmode=disable
+      # Cloudflare Access, verified in the app. serve REFUSES TO BOOT without all three.
+      # ALEMBIC_DEV_NO_AUTH and ALEMBIC_BIND_ADDR are never set here. Team domain and AUD are
+      # public identifiers; the owner allowlist is an email address and comes from the vault.
+      # The AUD must equal this host's CF_ACCESS_AUD_MAP entry on cf-access-guard
+      # (check-edge-auth.sh asserts it).
+      - CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - CF_ACCESS_AUD=2721c5fb1465f646fa06ec4ab0d011457036ff9157e0fa15b602c659ecf4eac0
+      - ALEMBIC_OWNER_EMAILS=${ALEMBIC_OWNER_EMAILS}
+      # The shared model server; the model is Alembic's default (gemma4:31b).
+      - ALEMBIC_OLLAMA_URL=http://ollama:11434
+      # Left out on purpose. ALEMBIC_ASR_URL and ALEMBIC_ASR_TOKEN: a video without captions
+      # fails instead of being transcribed until CHRN-183 is fixed and Alembic has a client
+      # token of its own. ALEMBIC_GPU_YIELD: off until the owner takes ALMB-17's measurement.
+      # ALEMBIC_YTDLP_BIN: the image sets it.
+    networks:
+      - construct_net
+    # Plain ordering: it exits on an unreachable database and `restart` brings it back.
+    depends_on:
+      - postgres
+    # /healthz, never /readyz, which answers 503 on a database blip.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4031/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Must EXCEED the binary's fixed 10s shutdown grace.
+    stop_grace_period: 30s
+    logging: *journald-logging
+
   # --- SATLINK (estate health dashboard) — SERV-295 / SATL-15 ---
   # Bun + Hono + a Vue SPA in one image (published by the satlink repo). It reads
   # the estate rather than serving it: the Traefik access log, Postgres stats, the
@@ -3436,7 +3496,7 @@ services:
       # and the routers agree, so they cannot drift apart silently.
       # SERV-268: the heitan entry must equal HEITAN_CF_ACCESS_AUD on the heitan service and
       # CF_ACCESS_GATEWAY_AUD on switchyard and switchyard-mcp (check-edge-auth 4 and 5c).
-      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c,plimsoll.zerogravity.industries=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787
+      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c,plimsoll.zerogravity.industries=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787,alembic.zerogravity.industries=2721c5fb1465f646fa06ec4ab0d011457036ff9157e0fa15b602c659ecf4eac0
       # enforce | audit. `audit` logs the decision it WOULD have made and allows the
       # request anyway — it exists so the cutover could be rehearsed against real traffic
       # before three live routers went fail-closed at once, and it is not a steady state.

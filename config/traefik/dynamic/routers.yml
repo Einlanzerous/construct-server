@@ -775,6 +775,19 @@ http:
       observability:
         accessLogs: false
 
+    # Alembic (ALMB-38): the video distiller, one tunneled host, owner only. `internal`
+    # ONLY, no router on `public`. The app verifies the assertion again itself on every
+    # /api/ request and admits only its owner allowlist (ALMB-39). Its AUD-map entry is in
+    # cf-access-guard and must equal CF_ACCESS_AUD on the alembic service in
+    # docker-compose.yml.
+    alembic:
+      entryPoints:
+        - internal
+      rule: "Host(`alembic.zerogravity.industries`)"
+      service: alembic
+      middlewares:
+        - cf-access-jwt
+
     # THE SECOND EXEMPTION from origin auth (PCAD-5 / IDEA-22), whole-host where
     # the webhook's is exact-Path — so state plainly what that costs: everything
     # placard serves is reachable by anything that can reach the entrypoint.
@@ -1007,6 +1020,13 @@ http:
         # compose variables; it must equal PLIMSOLL_PORT on the plimsoll service.
         servers:
           - url: "http://plimsoll:4016"
+
+    alembic:
+      loadBalancer:
+        # One Go binary on :4031 (ALMB-10). Literal because the file provider does not
+        # expand compose variables; it must equal ALEMBIC_PORT on the alembic service.
+        servers:
+          - url: "http://alembic:4031"
 
     # Never actually reached — deny-all returns 403 first. Present only because a
     # Traefik router requires a service reference.
