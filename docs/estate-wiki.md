@@ -365,7 +365,7 @@ sorted by path:
 ```json
 {
   "pages": [
-    { "path": "services/chronicle", "title": "Chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" },
+    { "path": "services/chronicle", "title": "chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" },
     { "path": "versions", "title": "Deployed versions", "source_changed_at": null }
   ]
 }

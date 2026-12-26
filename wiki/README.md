@@ -34,7 +34,7 @@ Renaming a compose key, a repo or a reference document moves the id.
 Every run writes `docs/pages.json`, published with the corpus:
 
 ```json
-{ "pages": [ { "path": "services/chronicle", "title": "Chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" } ] }
+{ "pages": [ { "path": "services/chronicle", "title": "chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" } ] }
 ```
 
 `source_changed_at` is the commit date of the last change to a service's `*_TAG`

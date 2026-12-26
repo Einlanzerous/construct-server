@@ -34,7 +34,9 @@ import { loadPinDates, type PinDates } from "./sources/pin-dates.ts";
 const WIKI_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // WIKI_REPO_ROOT is the generator test's: it runs this file against a fixture
 // tree. The directory wiped each run is always that tree's own wiki/docs.
-const REPO_ROOT = resolve(process.env.WIKI_REPO_ROOT ?? resolve(WIKI_DIR, ".."));
+const REPO_ROOT = process.env.WIKI_REPO_ROOT
+  ? resolve(process.env.WIKI_REPO_ROOT)
+  : resolve(WIKI_DIR, "..");
 const DOCS_DIR = join(REPO_ROOT, "wiki", "docs");
 
 /**
