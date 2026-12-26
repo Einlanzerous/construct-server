@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # assert-sextant-env.sh — does the sextant env file carry exactly sextant's figure keys?
-# (SERV-242, SERV-368, SERV-374, SXT-97). Usage: assert-sextant-env.sh [file]
+# (SERV-242, SERV-368, SERV-374, SXT-97, SXT-162). Usage: assert-sextant-env.sh [file]
 #
 # sextant is the one service in this stack with an `env_file:` (SXT-1 Ruling 5):
 # /home/magos/.config/sextant/sextant.env carries the figures about one person
@@ -21,6 +21,12 @@
 # have a non-empty value. It becomes REQUIRED once the sextant release that requires
 # it is promoted; moving it from `optional` to `want` is a follow-up (SERV-403).
 #
+# SEXTANT_UNMARKED_TITLE_COMP_KEEP (SXT-161) is a figure added here ahead of the sextant
+# release that reads it. It is OPTIONAL on the same terms, so this guard can merge before
+# the key is in the file and that release can follow. Once that release is
+# promoted, moving it from `optional` to `want` is a follow-up (SERV-505). Do not
+# remove it from this script while the key is in the file.
+#
 # Compose refuses to load a project whose env_file is missing, so without the file
 # EVERY later deploy step fails with a message naming a path and not the reason. This
 # says the reason, before anything pulls or recreates. The figures have no default, so
@@ -38,7 +44,7 @@ if [ ! -r "$f" ]; then
   exit 1
 fi
 want="SEXTANT_FLOOR_BASE SEXTANT_ONSITE_PREMIUM SEXTANT_LATERAL_PREMIUM SEXTANT_DESIGN_LIFT_START SEXTANT_DESIGN_LIFT_FULL"
-optional="SEXTANT_PROFILE_KEY"
+optional="SEXTANT_PROFILE_KEY SEXTANT_UNMARKED_TITLE_COMP_KEEP"
 have="$(grep -vE '^[[:space:]]*(#|$)' "$f" | cut -d= -f1 | sort -u)"
 rc=0
 for k in $want; do
@@ -48,7 +54,7 @@ for k in $want; do
 done
 for k in $optional; do
   if grep -qE "^${k}=" "$f" && ! grep -qE "^${k}=[^[:space:]]+" "$f"; then
-    echo "Error: $f sets the secret $k with an empty value (names only are printed here)."; rc=1
+    echo "Error: $f sets the optional key $k with an empty value (names only are printed here)."; rc=1
   fi
 done
 allowed="$(printf '%s %s' "$want" "$optional" | tr ' ' '|')"
@@ -57,5 +63,5 @@ if [ -n "$extra" ]; then
   echo "Error: $f carries keys outside sextant's envFigures list; compose's environment: would silently win over them:"
   printf '%s\n' "$extra" | sed 's/^/  - /'; rc=1
 fi
-[ "$rc" -eq 0 ] && echo "sextant env file present, exactly the envFigures keys set (secret SEXTANT_PROFILE_KEY optional)."
+[ "$rc" -eq 0 ] && echo "sextant env file present, exactly the envFigures keys set (optional: $optional)."
 exit "$rc"

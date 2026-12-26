@@ -286,12 +286,13 @@ jobs:
         # and for asking compose rather than grepping .env.
         run: ./scripts/assert-token-shapes.sh
 
-      - name: Ensure the sextant env file is present and carries exactly its figure keys (SERV-242, SERV-368, SERV-374, SXT-97)
+      - name: Ensure the sextant env file is present and carries exactly its figure keys (SERV-242, SERV-368, SERV-374, SXT-97, SXT-162)
         # The logic, the key list and the reasoning live in scripts/assert-sextant-env.sh
         # (tested by scripts/test/test-assert-sextant-env.sh). In short: the five figure
         # keys are required, SEXTANT_PROFILE_KEY (a secret, SXT-66) is optional until the
-        # sextant release that requires it is promoted (tightening: SERV-403), any other
-        # key fails. Names only, never a value.
+        # sextant release that requires it is promoted (tightening: SERV-403),
+        # SEXTANT_UNMARKED_TITLE_COMP_KEEP (SXT-161) is optional on the same terms
+        # (tightening: SERV-505), any other key fails. Names only, never a value.
         run: ./scripts/assert-sextant-env.sh
 
       - name: Verify first-party image tags are pinned
