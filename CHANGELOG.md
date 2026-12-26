@@ -1,5 +1,27 @@
 # Changelog
 
+## [4.47.0](https://github.com/Einlanzerous/construct-server/compare/v4.46.0...v4.47.0) (2026-12-26)
+
+
+### Features
+
+* **alembic:** compose block, Access audience and router (ALMB-10, ALMB-38) ([#385](https://github.com/Einlanzerous/construct-server/issues/385)) ([b49d6e4](https://github.com/Einlanzerous/construct-server/commit/b49d6e49a9863ccad50b7286824060297fc0f574))
+* **catenary:** pass the estate ASR token to catenary (CANT-71) ([#374](https://github.com/Einlanzerous/construct-server/issues/374)) ([e29b7b7](https://github.com/Einlanzerous/construct-server/commit/e29b7b72a6bdff6623d8cef6121057f9de871084))
+* **cfaccess:** return the oauth claim on verified assertions (SERV-477) ([#377](https://github.com/Einlanzerous/construct-server/issues/377)) ([8f4b28a](https://github.com/Einlanzerous/construct-server/commit/8f4b28a66f86f54fd53ad533a5a8c013ea516c0e))
+* **db:** alembic role and database, PUBLIC revoked (ALMB-9) ([#382](https://github.com/Einlanzerous/construct-server/issues/382)) ([37bfdd7](https://github.com/Einlanzerous/construct-server/commit/37bfdd75ab625de9bbdee59cfc2a8bc8061848ff))
+* **ollama:** 0.40.25, so embeddinggemma-2 can be pulled (SERV-498) ([#383](https://github.com/Einlanzerous/construct-server/issues/383)) ([1026da6](https://github.com/Einlanzerous/construct-server/commit/1026da626a4450b12ccec0ed4d3ea6bc0b8a2958))
+* **plimsoll:** route Plimsoll behind Cloudflare Access (PLIM-159) ([#376](https://github.com/Einlanzerous/construct-server/issues/376)) ([14a37cc](https://github.com/Einlanzerous/construct-server/commit/14a37cc0750ec21d55feb587c4615b34730bbbad))
+* **sextant:** pass SEXTANT_OWNER_EMAIL so the MCP listener serves only the owner (SERV-484) ([#379](https://github.com/Einlanzerous/construct-server/issues/379)) ([a61d602](https://github.com/Einlanzerous/construct-server/commit/a61d6029dc3b5ccd418a59d385590e04b5e1371d))
+* **sextant:** turn on the MCP write tools with SEXTANT_MCP_WRITE (SERV-486) ([#380](https://github.com/Einlanzerous/construct-server/issues/380)) ([6e68af4](https://github.com/Einlanzerous/construct-server/commit/6e68af44ecba04f150bffed27f8b2f81de686021))
+* **wiki:** pages.json manifest with source_changed_at, path as the tier-3 id (SERV-495) ([#387](https://github.com/Einlanzerous/construct-server/issues/387)) ([84b1a63](https://github.com/Einlanzerous/construct-server/commit/84b1a63dc3db3bc3f037284662c19cccf1ad52d1))
+
+
+### Bug Fixes
+
+* **deploy:** the sextant env guard accepts SEXTANT_UNMARKED_TITLE_COMP_KEEP (SXT-162) ([#386](https://github.com/Einlanzerous/construct-server/issues/386)) ([6a88c22](https://github.com/Einlanzerous/construct-server/commit/6a88c22094f2a1a49df1f0f0504f0837586fd108))
+* **plimsoll-llm:** seed the manifests-v2 directory Ollama 0.40 needs (SERV-501) ([#384](https://github.com/Einlanzerous/construct-server/issues/384)) ([65902af](https://github.com/Einlanzerous/construct-server/commit/65902afa6224beca42aafa67ee67a3768e9c4839))
+* **uptime-kuma:** retire Uptime Kuma now Satlink posts the alerts (SERV-473) ([#373](https://github.com/Einlanzerous/construct-server/issues/373)) ([6e39725](https://github.com/Einlanzerous/construct-server/commit/6e397251bd60a7ba2b6092ff13d5dacb38495ca2))
+
 ## [4.46.0](https://github.com/Einlanzerous/construct-server/compare/v4.45.0...v4.46.0) (2026-12-14)
 
 
