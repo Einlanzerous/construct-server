@@ -3086,6 +3086,12 @@ services:
       - ALEMBIC_OWNER_EMAILS=${ALEMBIC_OWNER_EMAILS}
       # The shared model server; the model is Alembic's default (gemma4:31b).
       - ALEMBIC_OLLAMA_URL=http://ollama:11434
+      # Tier 1, the estate wiki, read through Chronicle's /tier1 routes as the agent account
+      # alembic@localhost (ALMB-53). Only ids, hashes, dates and vectors are kept. An image
+      # older than the reader (0.2 and below) ignores both. Edge types stay off
+      # (ALEMBIC_EDGE_TYPES unset) until the spike grades them (ALMB-28).
+      - ALEMBIC_CHRONICLE_URL=http://chronicle:4009
+      - ALEMBIC_CHRONICLE_TOKEN=${ALEMBIC_CHRONICLE_TOKEN}
       # Left out on purpose. ALEMBIC_ASR_URL and ALEMBIC_ASR_TOKEN: a video without captions
       # fails instead of being transcribed until CHRN-183 is fixed and Alembic has a client
       # token of its own. ALEMBIC_GPU_YIELD: off until the owner takes ALMB-17's measurement.

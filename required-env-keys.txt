@@ -191,3 +191,6 @@ GENZO_OWNER_EMAILS
 
 # --- alembic (ALMB-10): the owner allowlist. Blank refuses the container's boot. ---
 ALEMBIC_OWNER_EMAILS
+# ALMB-53: the session of Alembic's agent account in Chronicle. Blank leaves the estate wiki
+# unread, and every verdict scored without tier 1, behind a healthy container.
+ALEMBIC_CHRONICLE_TOKEN
