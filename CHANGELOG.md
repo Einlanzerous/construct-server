@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.48.0](https://github.com/Einlanzerous/construct-server/compare/v4.47.0...v4.48.0) (2026-12-26)
+
+
+### Features
+
+* **alembic:** Chronicle address and agent session for the tier-1 reader (ALMB-53) ([#388](https://github.com/Einlanzerous/construct-server/issues/388)) ([dd651a2](https://github.com/Einlanzerous/construct-server/commit/dd651a286c0f69527489d37b9384d5ac3b1faa5c))
+
 ## [4.47.0](https://github.com/Einlanzerous/construct-server/compare/v4.46.0...v4.47.0) (2026-12-26)
 
 
