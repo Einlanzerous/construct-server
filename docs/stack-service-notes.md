@@ -127,6 +127,85 @@ the read-only drop folder, `derive-tmp/` the derivative worker's scratch), bind-
 can move to a bigger drive by changing one variable. **The originals are not backed up
 off-box** (owner-deferred; `docs/backups.md`). genzo runs `mem_limit: 3g` (2 derive jobs x 1024 MiB). `TRESTLE_TAG` now covers both Trestles.
 
+## Switchyard and Drydock
+
+(SERV-494 / SWY-627, SWY-682.) Switchyard shows a ticket's live agent run from Drydock,
+the host daemon, read only. The daemon must be 1.13.0 or later. `DRYDOCK_WATCH=on` in
+`docker-compose.yml` is the switch; `DRYDOCK_BASE_URL`, `DRYDOCK_HOST_NAME`,
+`DRYDOCK_READ_TOKEN` and the optional `DRYDOCK_SHELL_URL` (the "Open in Drydock" link)
+come from the `construct-server` Signet project through `PROD_ENV_FILE`. They are
+deliberately not in `required-env-keys.txt`: watching is optional and must never fail a
+deploy. A missing or malformed required setting turns watching off, Switchyard runs
+normally, and `/healthz` (which stays 200) names the setting. A malformed link address
+turns off only the link. The dev tier gets none of these.
+
+**The check.** It prints status codes only; the token stays inside the container:
+
+```sh
+docker exec switchyard bun -e 'const u=process.env.DRYDOCK_BASE_URL,t=process.env.DRYDOCK_READ_TOKEN;const g=async(p,h)=>(await fetch(u+p,{headers:h,signal:AbortSignal.timeout(5000)})).status;const a={authorization:"Bearer "+t};console.log(await g("/api/sessions",a),await g("/api/config",a),await g("/api/sessions",{}))'
+```
+
+Expected `200 403 401`: the token is accepted, it is refused outside its few routes, and
+no token is refused. With `docker exec -e DRYDOCK_READ_TOKEN=ddread_not_a_token
+switchyard …` the first number becomes 401, which shows the check can fail. With the
+address missing the command errors; with the token missing the first number is 401.
+
+Which settings arrived (names only), and Switchyard's own view, which must read
+`"state": "on"`, `"problems": []` and `"warn": false`:
+
+```sh
+docker exec switchyard sh -c 'env | cut -d= -f1 | grep ^DRYDOCK_'
+docker exec switchyard wget -q -O - http://localhost:4002/healthz | jq .subsystems.drydock
+```
+
+`/healthz` covers the settings only: a revoked token or a stopped daemon still reads `on`
+there until SWY-683 ships. The check above finds both. Neither shows that a run can be
+watched; for that, start an agent session on a throwaway ticket and open its Agent run tab.
+
+**Turn watching off at once**, without a deploy, by revoking the token:
+
+```sh
+cd ~/.drydock/prod && node --import tsx scripts/access-token.mts revoke switchyard --audience read
+```
+
+Open terminals close within five seconds and new ones say unavailable. The settings stay,
+so no deploy is blocked.
+
+**Switch it off and leave everything in place:** set `DRYDOCK_WATCH=off` in
+`docker-compose.yml`, in a PR. Merging it deploys. Nothing is reported while it is off.
+
+**Rotate** the read token. Watching is unavailable in between.
+
+1. Revoke it with the command above.
+2. Issue the new one straight into Signet, so it is never shown:
+
+   ```sh
+   cd ~/.drydock/prod
+   node --import tsx scripts/access-token.mts issue switchyard | signet set --project construct-server --name DRYDOCK_READ_TOKEN
+   node --import tsx scripts/access-token.mts list
+   ```
+
+   It worked only if `signet set` reported success and `list` shows a read token named
+   `switchyard`. Both `access-token.mts` commands must name `access-tokens-4318.json`;
+   another number means `DRYDOCK_PORT` is set in your shell, so revoke, unset it and issue
+   again. If `signet set` failed, the token is on file and lost: revoke and issue again.
+3. `signet sync`. It must end with `0 failed`.
+4. Run `deploy.yml` by hand (`gh workflow run deploy.yml --ref main`), which recreates
+   `switchyard` with the new value. A deploy started by hand always covers the whole
+   stack, so it also pulls any patch release published since the last one.
+5. Run the check above. A bad rotation is not reported anywhere else.
+
+**Rollback.**
+
+- **Removing the settings:** revert the PR that added them, which also deploys, **and**
+  revoke the token: it still works at Drydock after a revert. The vault keys stay, unused.
+- **Going back to a Switchyard older than the release with SWY-682:** **always revert that
+  PR first**, even when nothing is reported. The older version ignores the switch, so
+  valid settings turn watching on and a malformed one stops it from starting.
+- **Going back to a daemon older than 1.12.0:** revoke the token first, then run
+  `deploy/install-prod.sh <tag>` from a Drydock checkout. Those versions have no revoke
+  command, and a token left on file works again after the next upgrade.
+
 ## `codedrip`
 
 `codedrip` is not in the compose file: it is a host process (repo
