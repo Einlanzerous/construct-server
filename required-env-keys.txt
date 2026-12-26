@@ -74,6 +74,11 @@ GITHUB_APP_ID
 GITHUB_APP_PRIVATE_KEY
 GITHUB_APP_INSTALLATION_ID
 SIGNET_API_TOKEN
+# Not listed: DRYDOCK_BASE_URL, DRYDOCK_HOST_NAME, DRYDOCK_READ_TOKEN, DRYDOCK_SHELL_URL
+# (SERV-494). Watching agent runs is optional, and a listed key that goes missing fails
+# every prod deploy, rollbacks included. DRYDOCK_WATCH=on in docker-compose.yml says it is
+# meant to be on, and Switchyard reports a missing or malformed setting in /healthz
+# (SWY-682). So the "delivered but unprotected" note on each deploy is expected for these.
 
 # --- lyceum ---
 LYCEUM_AUTH
