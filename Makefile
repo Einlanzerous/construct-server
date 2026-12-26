@@ -2,7 +2,7 @@
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
-        wiki-fetch wiki-fetch-local wiki-generate wiki-build wiki-serve \
+        wiki-fetch wiki-fetch-local wiki-generate wiki-build wiki-test wiki-serve \
         lint-gate lint-gate-install lint-gate-status lint-gate-test lint-gate-uninstall \
         comfy-file comfy-bootstrap comfy-build comfy-up comfy-down comfy-recreate comfy-ps comfy-logs comfy-health comfy-gpu comfy-preflight \
         backup-test backup-status \
@@ -464,6 +464,11 @@ wiki-generate:
 # Full static build, exactly as deploy.yml does it.
 wiki-build:
 	$(WIKI_RUN) sh -c 'npm ci --no-audit --no-fund && npm run build'
+
+# Type check and generator tests, in the image the build uses (SERV-495). Generates
+# first: the type check reads docs/.vitepress/sidebar.json, which is generated.
+wiki-test:
+	$(WIKI_RUN) sh -c 'npm ci --no-audit --no-fund && npm run generate && npm run typecheck && npm test'
 
 # Local preview with hot reload on http://localhost:5173.
 wiki-serve:

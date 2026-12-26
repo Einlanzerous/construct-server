@@ -11,7 +11,8 @@
     "build": "npm run generate && vitepress build docs",
     "dev": "npm run generate && vitepress dev docs --host",
     "preview": "vitepress preview docs --host",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"test/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^18.19.64",

@@ -20,6 +20,7 @@ import { buildEstate, type Estate } from "./model.ts";
 import { renderArchitecture, type Diagram } from "./emit/architecture.ts";
 import { emitDev } from "./emit/dev.ts";
 import { emitHome } from "./emit/home.ts";
+import { buildManifest } from "./emit/manifest.ts";
 import { emitReference } from "./emit/reference.ts";
 import { emitRepos } from "./emit/repos.ts";
 import { emitServices } from "./emit/services.ts";
@@ -28,10 +29,15 @@ import { emitVersions } from "./emit/versions.ts";
 import { buildSidebar } from "./emit/sidebar.ts";
 import { checkHealthzConf, writeHealthz } from "./lib/healthz.ts";
 import type { Page } from "./emit/page.ts";
+import { loadPinDates, type PinDates } from "./sources/pin-dates.ts";
 
 const WIKI_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const REPO_ROOT = resolve(WIKI_DIR, "..");
-const DOCS_DIR = join(WIKI_DIR, "docs");
+// WIKI_REPO_ROOT is the generator test's: it runs this file against a fixture
+// tree. The directory wiped each run is always that tree's own wiki/docs.
+const REPO_ROOT = process.env.WIKI_REPO_ROOT
+  ? resolve(process.env.WIKI_REPO_ROOT)
+  : resolve(WIKI_DIR, "..");
+const DOCS_DIR = join(REPO_ROOT, "wiki", "docs");
 
 /**
  * Root-level documents reproduced into the reference section, in sidebar order.
@@ -90,8 +96,13 @@ function main(): void {
   for (const page of pages) writePage(page);
   writeSidebar(estate);
   writeBuild(estate);
+  const pinDates = loadPinDates(
+    join(REPO_ROOT, "versions.env"),
+    estate.pins.map((pin) => pin.variable),
+  );
+  writeManifest(estate, pages, pinDates);
 
-  report(estate, pages, diagrams, repoDocsCache);
+  report(estate, pages, diagrams, repoDocsCache, pinDates);
 }
 
 // --- io --------------------------------------------------------------------
@@ -195,6 +206,12 @@ function writeBuild(estate: Estate): void {
   writeFileSync(abs, JSON.stringify(stamp, null, 2) + "\n", "utf8");
 }
 
+/** pages.json sits beside build.json, so wiki.yml publishes it with the corpus. */
+function writeManifest(estate: Estate, pages: Page[], pinDates: PinDates): void {
+  const manifest = buildManifest(estate, pages, pinDates.dates);
+  writeFileSync(join(DOCS_DIR, "pages.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
+}
+
 function writeSidebar(estate: Estate): void {
   const abs = join(DOCS_DIR, ".vitepress", "sidebar.json");
   mkdirSync(dirname(abs), { recursive: true });
@@ -214,7 +231,13 @@ function indent(text: string): string {
     .join("\n");
 }
 
-function report(estate: Estate, pages: Page[], diagrams: Map<string, Diagram>, cacheDir: string): void {
+function report(
+  estate: Estate,
+  pages: Page[],
+  diagrams: Map<string, Diagram>,
+  cacheDir: string,
+  pinDates: PinDates,
+): void {
   const missing = estate.repos.filter((r) => r.missing);
   const drawn = [...diagrams.values()].filter((d) => d.ok).length;
 
@@ -234,6 +257,10 @@ function report(estate: Estate, pages: Page[], diagrams: Map<string, Diagram>, c
     if (diagram.ok) continue;
     warn(`${repo}: architecture map not rendered — see the warning block on its page\n${indent(diagram.message)}`);
   }
+
+  // Degrades rather than fails, like a missing repo doc: the pages are still right,
+  // and pages.json says null rather than a date it cannot support.
+  if (pinDates.unavailable) warn(`pages.json has no source_changed_at dates — ${pinDates.unavailable}`);
 
   if (missing.length > 0) {
     // A warning, not an error. A GitHub outage during the fetch step should degrade

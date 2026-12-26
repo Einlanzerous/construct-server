@@ -58,6 +58,10 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          # pages.json dates each service page from the history of versions.env
+          # (SERV-495). On a shallow clone the generator gives no dates at all.
+          fetch-depth: 0
 
       - name: Verify deploy root exists
         run: |
