@@ -311,6 +311,7 @@ wiki/
     sources/            # compose.ts, versions.ts, repos.ts, architecture.ts — reading
     emit/               # one module per page family — writing
     lib/md.ts           # Markdown helpers
+  test/                 # generator tests (`make wiki-test`)
   vendor/archify/       # the diagram renderer, pinned (SERV-159)
   docs/                 # GENERATED. Wiped every run.
     .vitepress/config.ts  # the only hand-maintained file under docs/
@@ -324,6 +325,7 @@ make wiki-fetch-local   # cache repo docs from ~/projects (fast, no token)
 make wiki-generate      # emit the Markdown corpus only — the fast inner loop
 make wiki-serve         # hot-reloading preview on http://localhost:5173
 make wiki-build         # full static build, exactly as deploy.yml does it
+make wiki-test          # generate, type check and generator tests, in the same image
 ```
 
 `wiki-build` runs in a `node:22` container. That is deliberate: it pins the
@@ -346,6 +348,51 @@ stable-looking-tag trap `CLAUDE.md` records for `traefik:v3.3` and
 `postgres:16.15-alpine`. The `--user` argument is the one that decides this; SERV-91
 is no more satisfied here than it was by `node:22-alpine`.
 
+## Page ids and `pages.json` (SERV-495)
+
+**A page's path is its id for tier 3 (Alembic), written `wiki:<path>`**:
+`wiki:services/chronicle` is the page Chronicle serves at path
+`services/chronicle` under `/tier1`. The path is the file's path under
+`wiki/docs/` without `.md`.
+
+There are no permanent ids and no redirects. Renaming a compose key, a repo or a
+reference document moves the path, and a tier-3 edge that pointed at the old one
+is left dangling for Alembic to mark.
+
+The generator writes `docs/pages.json` beside `build.json`, listing every page,
+sorted by path:
+
+```json
+{
+  "pages": [
+    { "path": "services/chronicle", "title": "Chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" },
+    { "path": "versions", "title": "Deployed versions", "source_changed_at": null }
+  ]
+}
+```
+
+| Field | Value |
+|---|---|
+| `path` | extensionless relative path, byte for byte what Chronicle's `/tier1/pages` lists |
+| `title` | the page's front matter title |
+| `source_changed_at` | RFC 3339 UTC string, or `null` for "not known" |
+
+`source_changed_at` is **when the page's subject last changed**, not when the page
+was generated:
+
+- **A service page** whose image tag has a `*_TAG` line in `versions.env` gets the
+  commit date of the last change to that line. It is coarse: under a floating
+  major.minor pin a patch release changes nothing in this repo, so it does not
+  move the date. Services sharing a pin share the date.
+- **Every other page is `null`**: services with no such line, repo and reference
+  pages, and the generated overviews. Repo pages are built from files fetched
+  through the GitHub API, so this checkout's history says nothing about them.
+
+The dates need the full history, so `wiki.yml` checks out with `fetch-depth: 0`.
+On a shallow clone, or where git cannot read the checkout (a linked worktree
+mounted into the build container), every date is `null` and the build log says
+why. A date is never taken from anywhere else.
+
 ## How it deploys
 
 **Its own workflow, `wiki.yml` — deliberately not `deploy.yml`.** It builds the
@@ -360,7 +407,7 @@ rsyncs the generated Markdown itself — `wiki/docs/` minus `.vitepress/` — to
 beside its authored notes (CHRN-100): tier 1 beside tier 2, the corpus a second
 view of, never a copy of. The generator also writes `docs/build.json` — the build
 ref and a timestamp, not a page — which Chronicle stamps every tier-1 payload
-with; `cleanDocs()` wipes it with the rest, so it cannot go stale. The `:ro` is
+with, and `docs/pages.json`, the page manifest described above; `cleanDocs()` wipes it with the rest, so it cannot go stale. The `:ro` is
 the enforcement of the load-bearing rule on that side: the corpus is regenerated
 by every `wiki.yml` run and hand-edited by nobody, and the kernel, not a code path
 in another repository, is what keeps it that way. Chronicle stats the directory at

@@ -25,6 +25,22 @@ to rename a service, `# name: Name` above its key. Do not grow the casing table 
 `sources/compose.ts` for anything but an acronym. The full rule is in
 `docs/estate-wiki.md`.
 
+## Page ids and `pages.json`
+
+**A page's path is its id for tier 3**: Alembic names it `wiki:<path>`, for
+example `wiki:services/chronicle`, the path under `docs/` without `.md`.
+Renaming a compose key, a repo or a reference document moves the id.
+
+Every run writes `docs/pages.json`, published with the corpus:
+
+```json
+{ "pages": [ { "path": "services/chronicle", "title": "Chronicle", "source_changed_at": "2026-12-20T18:04:11.000Z" } ] }
+```
+
+`source_changed_at` is the commit date of the last change to a service's `*_TAG`
+line in `versions.env`, and `null` on every other page. The full rule is in
+`docs/estate-wiki.md`.
+
 ## Commands
 
 Run these from the repo root:
@@ -35,10 +51,11 @@ make wiki-fetch         # cache them from GitHub (needs WIKI_DOCS_TOKEN)
 make wiki-generate      # emit the Markdown corpus only — the fast inner loop
 make wiki-serve         # hot-reloading preview on http://localhost:5173
 make wiki-build         # full static build, exactly as deploy.yml does it
+make wiki-test          # generate, type check and generator tests (in the build image)
 ```
 
 Or directly, from this directory: `npm run fetch:local`, `npm run generate`,
-`npm run dev`, `npm run build`, `npm run typecheck`.
+`npm run dev`, `npm run build`, `npm run typecheck`, `npm test`.
 
 ## Where things live
 
@@ -50,6 +67,7 @@ Or directly, from this directory: `npm run fetch:local`, `npm run generate`,
 | `generate/sources/` | `compose.ts`, `versions.ts`, `repos.ts`, `architecture.ts` — parsing |
 | `generate/emit/` | one module per page family — rendering |
 | `generate/lib/md.ts` | Markdown helpers, including the escaping the renderer needs |
+| `test/` | generator tests: the real generator over a fixture tree with its own git history |
 | `vendor/archify/` | the diagram renderer, vendored and pinned — version in `skill-release.json` |
 | `docs/.vitepress/config.ts` | VitePress config; imports the generated sidebar |
 

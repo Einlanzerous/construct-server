@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["generate/**/*.ts", "docs/.vitepress/**/*.ts"]
+  "include": ["generate/**/*.ts", "test/**/*.ts", "docs/.vitepress/**/*.ts"]
 }
