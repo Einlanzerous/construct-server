@@ -199,7 +199,7 @@ so no deploy is blocked.
 
 - **Removing the settings:** revert the PR that added them, which also deploys, **and**
   revoke the token: it still works at Drydock after a revert. The vault keys stay, unused.
-- **Going back to a Switchyard older than the release with SWY-682:** **always revert that
+- **Going back to a Switchyard older than 4.66 (SWY-682):** **always revert that
   PR first**, even when nothing is reported. The older version ignores the switch, so
   valid settings turn watching on and a malformed one stops it from starting.
 - **Going back to a daemon older than 1.12.0:** revoke the token first, then run
