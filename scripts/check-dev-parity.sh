@@ -52,6 +52,11 @@ cloudflared:cloudflared-dev"
 # an intentional gap rather than a failure; anything NOT here is drift.
 EXPECTED_ABSENT="SIGNET_API_TOKEN:no vault handle in dev
 SIGNET_BASE_URL:no vault handle in dev
+DRYDOCK_WATCH:dev must not watch production agent runs
+DRYDOCK_BASE_URL:dev must not watch production agent runs
+DRYDOCK_HOST_NAME:dev must not watch production agent runs
+DRYDOCK_READ_TOKEN:dev must not watch production agent runs
+DRYDOCK_SHELL_URL:dev must not watch production agent runs
 AMBER_BASE_URL:no amber in the dev slice
 AMBER_API_TOKEN:no amber in the dev slice
 CF_ACCESS_TEAM_DOMAIN:in-app SSO off in dev (cf-access-guard-dev does carry it)

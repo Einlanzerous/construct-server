@@ -1009,6 +1009,19 @@ services:
       - GITHUB_APP_ID
       - GITHUB_APP_PRIVATE_KEY
       - GITHUB_APP_INSTALLATION_ID
+      # Watching agent runs through Drydock, the host's agent-session daemon (SERV-494 /
+      # SWY-627). The switch is a literal and not a vault key, so a vault mistake can lose
+      # the settings but not the fact that watching is meant to be on: Switchyard then turns
+      # watching off, keeps running, and reports it in /healthz `subsystems.drydock`
+      # (SWY-682). Runbook: docs/stack-service-notes.md, "Switchyard and Drydock". An older
+      # Switchyard ignores the switch, so revert these five lines before rolling back to one.
+      - DRYDOCK_WATCH=on
+      # Bare passthroughs, for the reason at SIGNET_API_TOKEN: an absent key never reaches
+      # the container. Deliberately not in required-env-keys.txt (see the comment there).
+      - DRYDOCK_BASE_URL
+      - DRYDOCK_HOST_NAME
+      - DRYDOCK_READ_TOKEN
+      - DRYDOCK_SHELL_URL
     # Container-to-host bridge so the connector above can reach the Signet
     # daemon bound to 127.0.0.1:4010 on the host.
     extra_hosts:
