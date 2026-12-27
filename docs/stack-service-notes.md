@@ -165,7 +165,7 @@ watched; for that, start an agent session on a throwaway ticket and open its Age
 **Turn watching off at once**, without a deploy, by revoking the token:
 
 ```sh
-cd ~/.drydock/prod && node --import tsx scripts/access-token.mts revoke switchyard --audience read
+cd ~/.drydock/prod && DRYDOCK_PORT=4318 node --import tsx scripts/access-token.mts revoke switchyard --audience read
 ```
 
 Open terminals close within five seconds and new ones say unavailable. The settings stay,
@@ -181,14 +181,15 @@ so no deploy is blocked.
 
    ```sh
    cd ~/.drydock/prod
-   node --import tsx scripts/access-token.mts issue switchyard | signet set --project construct-server --name DRYDOCK_READ_TOKEN
-   node --import tsx scripts/access-token.mts list
+   DRYDOCK_PORT=4318 node --import tsx scripts/access-token.mts issue switchyard | signet set --project construct-server --name DRYDOCK_READ_TOKEN
+   DRYDOCK_PORT=4318 node --import tsx scripts/access-token.mts list
    ```
 
    It worked only if `signet set` reported success and `list` shows a read token named
-   `switchyard`. Both `access-token.mts` commands must name `access-tokens-4318.json`;
-   another number means `DRYDOCK_PORT` is set in your shell, so revoke, unset it and issue
-   again. If `signet set` failed, the token is on file and lost: revoke and issue again.
+   `switchyard`. Both `access-token.mts` commands must name `access-tokens-4318.json`.
+   The port has to be given, as above: the tool does not read the daemon's `.env` and
+   otherwise uses the dev daemon's file, `access-tokens-4317.json`, which production never
+   reads. If `signet set` failed, the token is on file and lost: revoke and issue again.
 3. `signet sync`. It must end with `0 failed`.
 4. Run `deploy.yml` by hand (`gh workflow run deploy.yml --ref main`), which recreates
    `switchyard` with the new value. A deploy started by hand always covers the whole
