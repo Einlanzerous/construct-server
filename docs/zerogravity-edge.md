@@ -164,8 +164,8 @@ Read the `set-access` preview before `--apply`:
 Who may run `--apply` is a rule in `CLAUDE.md`.
 
 **The lock list.** `PURSER_OWNER_ONLY_HOSTS` on the `purser` service names the hosts Purser
-never opens: Heitan, Sextant, Plimsoll and Alembic. Opening one takes a PR that removes it
-from the list, and a deploy, before `set-access`. The lock never
+never opens: Heitan, Sextant, Plimsoll, Alembic and Arcus. Opening one takes a PR that
+removes it from the list, and a deploy, before `set-access`. The lock never
 stops an app being closed. It binds Purser, not the dashboard: `purser access` is what shows a
 locked app that was opened there. If the list is blank or malformed, Purser treats every host
 as locked.
