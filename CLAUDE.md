@@ -214,6 +214,12 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   that suffix is how `check-edge-auth.sh` finds the backends that read the tag (`switchyard-mcp` and
   `switchyard` carry it; both must, or every forwarded call 401s green). `__HEITAN_ACCESS_AUD__`
   placeholders are `PEND` under `--config-only` and a FAIL in a deploy. `docs/zerogravity-edge.md` §5.
+- **Who may run `purser set-access --apply`** (it opens or closes a live app): an agent only
+  when the operator named the app and who gets in. Preview first and check it matches what was
+  said; stop and ask if it shows anything the operator did not mention; afterwards report who
+  gained or lost access. Never override `PURSER_OWNER_ONLY_HOSTS` or a policy id for a run:
+  unlocking a host is a PR here. Code cannot tell an agent from the operator, so this rule is
+  the guard. `docs/zerogravity-edge.md` "Reusable Access policies".
 - **One Cloudflare Access verifier: `pkg/cfaccess`.** Never write or copy a second one.
 - **The generated wiki's generator never reads a resolved environment** (see `wiki/CLAUDE.md`).
 

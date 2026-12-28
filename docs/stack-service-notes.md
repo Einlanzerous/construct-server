@@ -14,9 +14,10 @@ hostname or Access app.
 Plimsoll itself has one public route (PLIM-146, which replaced the earlier
 no-public-route rule): `plimsoll.zerogravity.industries`, through the tunnel and
 Traefik's `internal` entrypoint, behind the reusable `Self-Only` Access policy and
-`cf-access-jwt`. The Access application is hand-made (Purser has no Self-Only shape,
-SERV-410), with Managed OAuth on for the phone app; DNS and the tunnel route are
-`purser provision-service --access none`. The app verifies the assertion itself
+`cf-access-jwt`. The Access application was made in the dashboard, with Managed OAuth
+on for the phone app; Purser made the DNS record and tunnel route, and refuses to
+open the host to anyone else (`PURSER_OWNER_ONLY_HOSTS`; "Reusable Access policies" in
+`docs/zerogravity-edge.md`). The app verifies the assertion itself
 (PLIM-157; `PLIMSOLL_CF_ACCESS_*`). No `-direct` host, `public` router, Bypass or
 service-auth policy, or wider policy. Port 4016 is bound to loopback, so with the edge
 down it is reachable only from the box or over SSH. Cloudflare terminates TLS, so what

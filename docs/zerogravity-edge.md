@@ -125,6 +125,57 @@ closed: the public site would sit behind a login). That probe lands after the CO
 Access narrowing; before it, the whole host still answers the Access 302 on `/` and the
 probe would turn the deploy gate red on the router-split commit.
 
+## Reusable Access policies
+
+Two shared policies in Zero Trust decide who may reach most tunneled apps. An app points at
+one by id, so editing a policy in the dashboard changes every app that uses it. Purser attaches
+them and never edits them (SERV-410).
+
+| Policy | Purser calls it | Admits | Use it for |
+|---|---|---|---|
+| `Self-Only` | `self`, "owner only" | members of the Cloudflare account, today only the owner | the default for a new service, and anything private |
+| `Standard` | `gated`, "members" | the `zerogravity-members` group, and anyone with an address at one email domain | apps other people use |
+
+- **Adding someone to the Cloudflare account lets them into every owner-only app.**
+- **The email domain is not written in this repo**, which is public. Purser reads it from
+  `PURSER_CF_ACCESS_MEMBERS_DOMAIN` (vault, optional). An address there gets in without being
+  in the group, so taking someone out of the group does not remove them.
+- Some older members apps carry their own copy of the group rule instead of `Standard`. They
+  still count as members, and do not admit the domain.
+- An app with any other policy (Commonplace has its own) reads as `custom`. `set-access` leaves
+  it alone; change it in the dashboard.
+
+**Commands.** All run as `docker exec purser purser …`.
+
+| Command | What it does |
+|---|---|
+| `access` | lists every app and who may reach it. Reads only. Fails if a locked host is not owner-only |
+| `provision-service` | creates a new app, owner-only unless `--access` says otherwise. Never changes who may reach an app that exists |
+| `set-access --to self\|members --hostname H` | closes or opens an existing app. Previews unless given `--apply`. Closing also signs everyone out |
+
+Read the `set-access` preview before `--apply`:
+
+- It cannot list who is at the email domain, or name the owner; it says so in words.
+- **Opening swaps `Self-Only` for `Standard`.** An account member in neither the group nor the
+  domain loses access, the owner included.
+- An app may also keep its own list. Alembic refuses any address but its owner's
+  (`ALEMBIC_OWNER_EMAILS`), whatever Access says.
+
+Who may run `--apply` is a rule in `CLAUDE.md`.
+
+**The lock list.** `PURSER_OWNER_ONLY_HOSTS` on the `purser` service names the hosts Purser
+never opens: Heitan, Sextant, Plimsoll and Alembic. Opening one takes a PR that removes it
+from the list, and a deploy, before `set-access`. The lock never
+stops an app being closed. It binds Purser, not the dashboard: `purser access` is what shows a
+locked app that was opened there. If the list is blank or malformed, Purser treats every host
+as locked.
+
+**When Purser refuses.** It checks both policies before using either: the ids are literals on
+the `purser` service, and the policies must have the shapes above. If a policy changes, or the
+domain setting is missing or different, it can neither open, close nor create a gate until
+they agree again. Live apps are not affected. `purser access` says which check failed. An app
+that must be closed at once is closed in the dashboard.
+
 ## The dev edge is a second, separate one (SERV-93)
 
 Dev has its own Traefik, its own `cf-access-guard`, its own tunnel and its own Access
@@ -456,8 +507,8 @@ gate. So a bundle can only narrow what a caller gets.
 **Edge as deployed (SERV-268).** The Access application `heitan` is `self_hosted` with Managed
 OAuth on and the reusable `Self-Only` policy (ruling 3 of the SERV-268 plan: the owner only). Purser
 provisioned the tunnel route (`http://traefik:9080`) and the proxied CNAME with
-`purser provision-service --service heitan --mode tunnelled --access none`; `--access none`
-because Purser's `gated` shape would add the members-group policy. The real AUD replaced the
+`purser provision-service`. The hostname is on Purser's lock list (*Reusable Access policies*
+above), so Purser cannot open it to members. The real AUD replaced the
 `__HEITAN_ACCESS_AUD__` placeholder before merge. A future replacement of the tag still changes all
 four places below in one commit, and check-edge-auth fails a deploy on any placeholder left behind.
 
@@ -487,7 +538,7 @@ heitan is briefly open to anyone who finds the name:
    which ignores CF_ACCESS_GATEWAY_AUD without saying so; 4.59 is the first release that reads
    it. This recreates switchyard, switchyard-frontend and switchyard-mcp together.
 3. In Zero Trust, create the Access application for heitan.zerogravity.industries as
-   type `self_hosted`, then:
+   type `self_hosted` (by hand, because Purser does not set Managed OAuth), then:
      - Managed OAuth ON (the beta flag). Without it an unauthenticated request gets a 302 to
        the Access login page and a Claude connector cannot discover the authorization server.
      - Allowed redirect URI for Claude connectors: https://claude.ai/api/mcp/auth_callback
@@ -501,9 +552,11 @@ heitan is briefly open to anyone who finds the name:
    for an upstream behind a Cloudflare MCP portal and are NOT needed here: heitan is its own
    gateway, not a portal upstream. Add them only if a portal is ever put in front.
 4. Add the tunnel route and DNS record, after the Access application exists:
-   `docker exec purser purser provision-service --service heitan --hostname heitan.zerogravity.industries --mode tunnelled --upstream http://traefik:9080 --access none --tunnel prod --logo none`
-   previews; add `--apply` to act. The Access application already gates the host, so the route
-   opens nothing.
+   `docker exec purser purser provision-service --service heitan --hostname heitan.zerogravity.industries --mode tunnelled --upstream http://traefik:9080 --access self --tunnel prod --logo none`
+   previews; add `--apply` to act. Pass the application's own name (`--name`) and logo if they
+   differ, because `--apply` writes them. The Access line must say `ok` or `adopt`: `refused`
+   means the application is not owner-only, and nothing should be applied. The application
+   already gates the host, so the route opens nothing.
 5. Copy the application's AUD tag. In ONE commit on this PR's branch:
      - replace __HEITAN_ACCESS_AUD__ in HEITAN_CF_ACCESS_AUD (service heitan) and in the
        heitan entry of CF_ACCESS_AUD_MAP (service cf-access-guard);

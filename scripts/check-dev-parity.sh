@@ -69,6 +69,10 @@ PURSER_CF_API_TOKEN:no dev Zero Trust tenant
 PURSER_CF_ACCOUNT_ID:no dev Zero Trust tenant
 PURSER_CF_ACCESS_GROUP_ID:no dev Zero Trust tenant
 PURSER_CF_ACCESS_GROUP_NAME:no dev Zero Trust tenant
+PURSER_CF_ACCESS_SELF_POLICY_ID:no dev Zero Trust tenant
+PURSER_CF_ACCESS_MEMBERS_POLICY_ID:no dev Zero Trust tenant
+PURSER_CF_ACCESS_MEMBERS_DOMAIN:no dev Zero Trust tenant
+PURSER_OWNER_ONLY_HOSTS:no dev Zero Trust tenant
 PURSER_CF_TEAM_DOMAIN:no dev Zero Trust tenant
 LYCEUM_BINDERY_API_KEY:no bindery in dev
 LYCEUM_BOOKS_WATCH_DIR:folder ingest off in dev
