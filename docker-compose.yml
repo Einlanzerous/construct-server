@@ -2383,6 +2383,12 @@ services:
       # empty.
       - CATENARY_ASR_URL=${CATENARY_ASR_TOKEN:+http://asr:4011}
       - CATENARY_ASR_TOKEN=${CATENARY_ASR_TOKEN}
+      # Push to Android (SERV-525 / CANT-409): the `catenary-service` Firebase
+      # service-account key, base64, Signet-managed. Empty leaves push off. A MALFORMED
+      # non-empty value refuses to boot and takes chat down with it, so set it from the
+      # key file (catenary/deploy/README.md § Push):
+      #   base64 -w0 <key>.json | signet set --project construct-server --name CATENARY_FCM_SERVICE_ACCOUNT
+      - CATENARY_FCM_SERVICE_ACCOUNT=${CATENARY_FCM_SERVICE_ACCOUNT}
       # Go's soft heap limit, set to about 80% of mem_limit below. Go does not derive it
       # from the cgroup, so without it the GC does not speed up as the ceiling nears and
       # the kernel kills the process instead. SERV-338 Ruling 2.
