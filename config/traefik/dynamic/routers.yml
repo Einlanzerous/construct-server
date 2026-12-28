@@ -742,12 +742,12 @@ http:
 
     # sextant (SXT-94 / SXT-105): the digest UI, owner only. `internal` ONLY, with
     # cf-access-jwt: the guard is the only identity check, and sextant reads no Access
-    # variable for its UI (SXT-94 rev 3). WHO may reach it is the hand-made Access
-    # application, whose only policy is the reusable Self-Only (owner alone; Purser has no
-    # shape for it yet, SERV-410). DNS and the tunnel route are `purser provision-service
-    # --access none`. Non-GET requests are also refused at the origin unless same-origin
-    # (sextant 0.7.0, SXT-103). The LAN path, http://imperial-construct:4015 (SERV-408),
-    # does not pass through here and is unchanged.
+    # variable for its UI (SXT-94 rev 3). WHO may reach it is the Access application,
+    # whose only policy is the reusable Self-Only; Purser refuses to open it
+    # (PURSER_OWNER_ONLY_HOSTS). Purser made the DNS record and tunnel route. Non-GET
+    # requests are also refused at the origin unless same-origin (sextant 0.7.0, SXT-103).
+    # The LAN path, http://imperial-construct:4015 (SERV-408), does not pass through here
+    # and is unchanged.
     sextant:
       entryPoints:
         - internal

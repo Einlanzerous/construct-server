@@ -58,7 +58,7 @@ Public hostnames under `zerogravity.industries` are served through a Cloudflare 
 
 -   **[Traefik v3](https://traefik.io)**: Reverse proxy with split entrypoints — `internal` (tunnel-only, never published to the host) and `public` (Argosy's direct path, not yet bound). Strips spoofable identity headers on ingress.
 -   **[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)**: In-stack tunnel connector; origins point at `http://traefik:9080`.
--   **Cloudflare Access**: Email one-time-PIN SSO in front of the tunneled apps. A shared `zerogravity-members` group is the single allow-list; Switchyard and Lyceum both match the CF-verified email against their own user records and **never auto-provision**, so accounts are created up-front via Purser.
+-   **Cloudflare Access**: Email one-time-PIN SSO in front of the tunneled apps. Most apps admit the shared `zerogravity-members` group, many of them one email domain as well, and a few admit only the owner (see [Reusable Access policies](docs/zerogravity-edge.md#reusable-access-policies)); Switchyard and Lyceum both match the CF-verified email against their own user records and **never auto-provision**, so accounts are created up-front via Purser.
 
 > **Identity invariant:** a person needs *both* a Cloudflare Access entry and an app account with the same email. Provision with `purser invite --to switchyard,lyceum,cloudflare` so both halves land together — adding only one side leaves them able to pass the edge gate and then be refused by the app.
 

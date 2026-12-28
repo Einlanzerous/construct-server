@@ -1188,8 +1188,9 @@ services:
   # guard. `expose:` is documentation, as on satlink and genzo. Never behind crowdsec-bouncer:
   # Anthropic's egress is one narrow range hitting one endpoint (see §4 of the runbook).
   #
-  # Access application `heitan` (self_hosted, Managed OAuth, policy Self-Only) gates the host;
-  # the tunnel route and DNS record were provisioned by Purser (`--access none`, SERV-268).
+  # Access application `heitan` (self_hosted, Managed OAuth, policy Self-Only) gates the host
+  # and is on Purser's lock list (PURSER_OWNER_ONLY_HOSTS); Purser provisioned the tunnel
+  # route and DNS record (SERV-268).
   heitan:
     image: ghcr.io/einlanzerous/heitan:${HEITAN_TAG:-latest}
     container_name: heitan
@@ -1845,6 +1846,19 @@ services:
       - PURSER_CF_ACCOUNT_ID=${PURSER_CF_ACCOUNT_ID:-}
       - PURSER_CF_ACCESS_GROUP_ID=${PURSER_CF_ACCESS_GROUP_ID:-}
       - PURSER_CF_ACCESS_GROUP_NAME=zerogravity-members
+      # Who Purser may let into an app (SERV-511; docs/zerogravity-edge.md, "Reusable
+      # Access policies"). The ids of the shared Self-Only and Standard policies:
+      # identifiers, not secrets. Purser reads both before using either and refuses
+      # both if one is not the shape it expects.
+      - PURSER_CF_ACCESS_SELF_POLICY_ID=d3d3db68-205c-41fc-8eb2-661863937ea0
+      - PURSER_CF_ACCESS_MEMBERS_POLICY_ID=e9054499-3680-40e3-a03b-96e8eff3f3e5
+      # The one email domain Standard also admits. From the vault, not a literal, because
+      # this repo is public. Unset => Purser refuses both policies and names this key; no
+      # live app is affected.
+      - PURSER_CF_ACCESS_MEMBERS_DOMAIN=${PURSER_CF_ACCESS_MEMBERS_DOMAIN:-}
+      # The lock list: hostnames Purser never opens and creates only as owner-only. Taking
+      # one off is a reviewed PR here, never an override for one run.
+      - PURSER_OWNER_ONLY_HOSTS=heitan.zerogravity.industries,sextant.zerogravity.industries,plimsoll.zerogravity.industries,alembic.zerogravity.industries
       - PURSER_CF_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       # Service spin-up coordinates (PRSR-22). Unread until those connectors
       # exist; carried now so the env plumbing lands once (PRSR-11). Unset
@@ -2900,8 +2914,9 @@ services:
   #
   # THE EDGE HOSTNAME (SXT-94 / SXT-105): https://sextant.zerogravity.industries, on the
   # `internal` entrypoint with cf-access-jwt (routers.yml `sextant`) and its audience in
-  # cf-access-guard's CF_ACCESS_AUD_MAP. Owner only: the hand-made Access application's
-  # only policy is the reusable Self-Only. Identity is decided there and at the guard;
+  # cf-access-guard's CF_ACCESS_AUD_MAP. Owner only: the Access application's only
+  # policy is the reusable Self-Only, and Purser refuses to open it
+  # (PURSER_OWNER_ONLY_HOSTS). Identity is decided there and at the guard;
   # sextant reads no Access variable for its UI (no allowlist, no email, no AUD), and
   # its SEXTANT_CF_ACCESS_GATEWAY_AUD, if set, is heitan's and only for the MCP listener.
   # It shipped after SXT-95 (0.7.0) narrowed the served digest to words.
@@ -3073,10 +3088,10 @@ services:
   #
   # ONE public route (ALMB-38): alembic.zerogravity.industries through the tunnel and
   # Traefik's `internal` entrypoint with cf-access-jwt (routers.yml `alembic`). Owner only:
-  # the Access application's one policy is to be the reusable Self-Only, and the app
-  # refuses any other verified address (ALEMBIC_OWNER_EMAILS). `purser provision-service
-  # --access gated` puts the shared members group on the application, so never --apply that
-  # shape here again (SERV-410). No `public` router, no Bypass or service-auth policy.
+  # the Access application's one policy is the reusable Self-Only, and the app refuses any
+  # other verified address (ALEMBIC_OWNER_EMAILS). The hostname is on Purser's lock list
+  # (PURSER_OWNER_ONLY_HOSTS), so Purser refuses to open it. No `public` router, no Bypass
+  # or service-auth policy.
   #
   # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in the
   # delivery ledger from the deploy root, never with --allow-no-version:
