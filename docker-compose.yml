@@ -1858,7 +1858,7 @@ services:
       - PURSER_CF_ACCESS_MEMBERS_DOMAIN=${PURSER_CF_ACCESS_MEMBERS_DOMAIN:-}
       # The lock list: hostnames Purser never opens and creates only as owner-only. Taking
       # one off is a reviewed PR here, never an override for one run.
-      - PURSER_OWNER_ONLY_HOSTS=heitan.zerogravity.industries,sextant.zerogravity.industries,plimsoll.zerogravity.industries,alembic.zerogravity.industries
+      - PURSER_OWNER_ONLY_HOSTS=heitan.zerogravity.industries,sextant.zerogravity.industries,plimsoll.zerogravity.industries,alembic.zerogravity.industries,arcus.zerogravity.industries
       - PURSER_CF_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       # Service spin-up coordinates (PRSR-22). Unread until those connectors
       # exist; carried now so the env plumbing lands once (PRSR-11). Unset
@@ -2854,6 +2854,9 @@ services:
   # `internal` entrypoint and the cf-access-jwt middleware; a LAN host port would
   # be a second way in that checked nothing. `curl localhost:4017/api/health`
   # keeps working for operators on the box.
+  #
+  # Owner only: the Access application's only policy is the reusable Self-Only, and Purser
+  # refuses to open it (PURSER_OWNER_ONLY_HOSTS).
   #
   # One render in flight at a time is enforced in the app, not here — the host's
   # 31 GiB of RAM is the binding constraint for ComfyUI (docs/comfyui.md), and

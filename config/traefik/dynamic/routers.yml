@@ -594,9 +594,10 @@ http:
       middlewares:
         - cf-access-jwt
 
-    # Arcus (SERV-279): one tunneled host, gated like lyceum. The app has no auth
-    # of its own; Access is the whole of it, and the origin guard makes reaching
-    # the entrypoint insufficient.
+    # Arcus (SERV-279): one tunneled host, owner only. The app has no auth of its
+    # own; Access is the whole of it (policy Self-Only, which Purser refuses to open:
+    # PURSER_OWNER_ONLY_HOSTS), and the origin guard makes reaching the entrypoint
+    # insufficient.
     arcus:
       entryPoints:
         - internal
@@ -605,7 +606,7 @@ http:
       middlewares:
         - cf-access-jwt
 
-    # Satlink (SATL-16): the estate health dashboard, one tunneled host, gated like arcus.
+    # Satlink (SATL-16): the estate health dashboard, one tunneled host, gated like lyceum.
     # `internal` ONLY, never `web`/`websecure`: it shows estate topology and health. The app
     # verifies the Access assertion again at its own origin.
     satlink:
