@@ -51,12 +51,16 @@ function files(root: string, pattern: string): string[] {
 // written, and the caller treats it as unknown.
 const withDefaults = (s: string) => s.replace(/\$\{\w+:?-([^{}]*)\}/g, "$1");
 
-// The values inside `Matcher(`a`, `b`)`, for every matcher whose name fits.
+// The values inside `Matcher(`a`, `b`)`, for every matcher whose name fits. Each value is read
+// quote to quote, because a HostRegexp value may hold parentheses of its own.
+const VALUE = /`[^`]*`|"[^"]*"|'[^']*'/;
+const CALL = new RegExp(`(\\w+)\\(\\s*((?:${VALUE.source})(?:\\s*,\\s*(?:${VALUE.source}))*)\\s*\\)`, "g");
+
 function matched(rule: string, matcher: RegExp): string[] {
   const values: string[] = [];
-  for (const call of rule.matchAll(/(\w+)\(([^)]*)\)/g)) {
-    if (!matcher.test(call[1] ?? "")) continue;
-    for (const arg of (call[2] ?? "").matchAll(/[`"']([^`"']*)[`"']/g)) values.push(arg[1] ?? "");
+  for (const [, name = "", args = ""] of rule.matchAll(CALL)) {
+    if (!matcher.test(name)) continue;
+    for (const [value] of args.matchAll(new RegExp(VALUE, "g"))) values.push(value.slice(1, -1));
   }
   return values;
 }

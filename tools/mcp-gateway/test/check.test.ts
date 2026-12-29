@@ -70,6 +70,9 @@ describe("an MCP with its own hostname fails", () => {
   test("known only by its path", () => {
     fails(run(route("Host(`ledger.zerogravity.industries`) && PathPrefix(`/mcp`)", "http://ledger:4099")), /MCP path/);
   });
+  test("known only by a hostname pattern with a group in it", () => {
+    fails(run(route("HostRegexp(`^(ledger|books)-mcp[.]zerogravity[.]industries$`)", "http://ledger:4099")), /hostname is named/);
+  });
   test("a listener heitan already reaches", () => {
     fails(run(route("Host(`recipes.zerogravity.industries`)", "http://cook_book:4002")), /HEITAN_BACKEND_COMMONPLACE_URL/);
   });
