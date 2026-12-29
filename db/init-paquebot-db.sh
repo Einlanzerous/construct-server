@@ -11,12 +11,15 @@
 # with, so running it before the recreate re-applies the OLD password and exits 0.
 # A pin-only scoped deploy does not recreate this container.
 #
+# If this script fails on the first start, the restart that follows finds a data
+# directory and skips it: the cluster then looks healthy and has no paquebot role.
+# Fix the cause, deploy so that the container is recreated, and run the command above.
+#
 # The password reaches psql through \getenv, never a command-line argument, so
 # it cannot show up in `ps`.
 set -euo pipefail
 
-# Postgres stores an empty password as NULL, which silently blanks the role. On
-# first init, failing here stops the cluster from coming up half-provisioned.
+# Postgres stores an empty password as NULL, which silently blanks the role.
 if [ -z "${PAQUEBOT_DB_PASSWORD:-}" ]; then
     echo "init-paquebot-db: PAQUEBOT_DB_PASSWORD is empty; refusing to provision" >&2
     exit 1
