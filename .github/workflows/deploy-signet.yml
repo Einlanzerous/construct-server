@@ -81,8 +81,8 @@ jobs:
               printf '**This did not deploy anything** (SERV-130). A release makes a version\n'
               printf 'available; moving prod is a deliberate act with a reason attached.\n\n'
               printf 'Promote it from Actions > **Promote / Rollback a Version**: service `signet`,\n'
-              printf 'version `%s`, kind `promote`. That commits the pin and this workflow\n' "${RELEASED:-vX.Y.Z}"
-              printf 'takes it from there.\n'
+              printf 'version `%s`, kind `promote`. It waits for a reviewer on\n' "${RELEASED:-vX.Y.Z}"
+              printf '`production-reviewed`, then commits the pin, and this workflow takes it from there.\n'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -93,7 +93,7 @@ jobs:
 
     # NOTE: this environment currently carries a required reviewer, which made sense
     # when a release auto-deployed itself here — that reviewer was the only human in
-    # the path. Now promote.yml gates on `production-promote` BEFORE the pin is even
+    # the path. Now promote.yml gates on `production-reviewed` BEFORE the pin is even
     # committed, so an ordinary promote asks for two approvals for one decision.
     #
     # CLAUDE.md makes exactly this argument for `home-server`: gate the promote, not

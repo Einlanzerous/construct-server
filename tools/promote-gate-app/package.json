@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Stores the promote gate GitHub App's credentials in Signet and attaches them to PROD_ENV_FILE (SERV-413, SWY-431). Zero runtime dependencies; Node runs the TypeScript directly.",
+  "description": "The promote gate: the checks promote.yml runs (SERV-197), and the tool that stores the GitHub App's credentials in Signet (SERV-413, SWY-431). Zero runtime dependencies; Node runs the TypeScript directly.",
   "engines": {
     "node": ">=24"
   },

@@ -164,8 +164,9 @@ healthcheck-coverage-typecheck:
 	@npm ci --prefix tools/healthcheck-coverage --ignore-scripts --no-audit --no-fund --loglevel=error
 	@npm run --prefix tools/healthcheck-coverage --silent typecheck
 
-# SERV-413: type-check and tests for tools/promote-gate-app, which stores the promote-gate
-# GitHub App's variables in Signet. Run by promote-gate-app.yml; touches no GitHub or vault.
+# Type-check and tests for tools/promote-gate-app: the checks promote.yml runs (SERV-197) and
+# the tool that stores the promote-gate GitHub App's variables in Signet (SERV-413). Run by
+# promote-gate-app.yml; touches no GitHub or vault.
 promote-gate-app-test:
 	@npm ci --prefix tools/promote-gate-app --ignore-scripts --no-audit --no-fund --loglevel=error
 	@npm run --prefix tools/promote-gate-app --silent typecheck
@@ -313,7 +314,9 @@ env-ownership-check:
 # into re-pinning the current version, which reads as safer and is a silent rollback
 # whenever the checkout is stale (see the script header). CANCEL the run it creates:
 # approving only makes it go red at the tag check, and a pending run holds the
-# version-change concurrency group in front of the next real promote.
+# version-change-promote concurrency group in front of the next real promote. The default
+# service, cook_book, waits on production-reviewed; PROBE_SERVICE=lyceum or switchyard waits
+# on production-promote instead, where Switchyard's App holds it once that rule is on.
 # `vault=1` reads what Signet holds instead of the deployed .env, and is the form to use
 # straight after minting. `signet sync` writes the PROD_ENV_FILE environment secret; only
 # a deploy renders that into $(DEPLOY_ROOT)/.env — so in between, the default form reports

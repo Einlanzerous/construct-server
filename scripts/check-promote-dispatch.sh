@@ -28,8 +28,9 @@
 #              write` before it evaluates anything else, so a 204 IS the write grant.
 #
 # WHAT --dispatch COSTS, stated plainly because it is not nothing. It creates a real
-# promote.yml run, which sits at `waiting` until the production-promote reviewer resolves
-# it. **CANCEL IT.** Two reasons, and the first is the important one.
+# promote.yml run, which sits at `waiting` on its environment: `production-reviewed` for the
+# default cook_book, `production-promote` for lyceum or switchyard, where Switchyard's App
+# holds it once that rule is on (SERV-197). **CANCEL IT.** Two reasons, and the first is the important one.
 #
 # It cannot commit a pin. The version it dispatches resolves in no registry, so
 # promote.yml refuses it at `Verify the target version exists` — a step that runs before
@@ -38,10 +39,9 @@
 # no-op design this replaced and why that one was unsafe. Approving does not promote
 # anything, it only makes the run go red at the tag check.
 #
-# And a pending run holds the `version-change` concurrency group, which is
-# `cancel-in-progress: false` — so the next real promote queues behind it. A rollback runs
-# when prod is already broken, which is the worst moment to find a stale check in front of
-# it. Do not walk away from a pending run.
+# And a pending run holds the `version-change-promote` concurrency group, which is
+# `cancel-in-progress: false` — so the next real promote, of any service, queues behind it.
+# Rollbacks queue separately. Do not walk away from a pending run.
 #
 # It reads the deployed .env rather than taking a token on the command line, for the
 # same reason `make probe-delivery` does: the credential worth testing is the one the
@@ -272,9 +272,9 @@ refused at the POST. To settle it, run:
   ./scripts/check-promote-dispatch.sh --dispatch
 
 which fires a real dispatch naming a version no registry can resolve, so promote.yml
-refuses it before it writes anything. It creates a run that waits on the
-production-promote reviewer — CANCEL that run; it holds the version-change concurrency
-group and the next real promote queues behind it.
+refuses it before it writes anything. It creates a run that waits at the promote gate —
+CANCEL that run; it holds the version-change-promote concurrency group and the next real
+promote queues behind it.
 EOF
   exit 0
 fi
@@ -326,6 +326,12 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
   exit 2
 }
 
+# For the message only; the workflow decides in tools/promote-gate-app/src/gate.ts.
+case "$PROBE_SERVICE" in
+  lyceum | switchyard) GATE_ENV="production-promote" ;;
+  *) GATE_ENV="production-reviewed" ;;
+esac
+
 case "$code" in
   204)
     cat <<EOF
@@ -335,16 +341,15 @@ OK: dispatch accepted (204). The write grant works — this is the conclusive re
 
   https://github.com/$PROMOTE_REPO/actions/workflows/$WORKFLOW
 
-It is waiting on the production-promote reviewer. It cannot commit a pin: the version
+It is waiting at the promote gate ($GATE_ENV). It cannot commit a pin: the version
 it names ($GRANT_CHECK_VERSION) resolves in no registry, so promote.yml
 refuses it at \`Verify the target version exists\`, which runs before anything is
 written. Approving it therefore does not promote anything — it just makes the run go
 red at that step. Cancelling is cleaner and is what this check expects you to do.
 
-Cancel it now rather than later for a second reason: it holds the version-change
-concurrency group, and \`cancel-in-progress: false\` means the next real promote queues
-behind it. A rollback runs when prod is already broken, which is the worst possible
-moment to find a stale verification run in front of it.
+Cancel it now rather than later for a second reason: it holds the version-change-promote
+concurrency group, and \`cancel-in-progress: false\` means the next real promote, of any
+service, queues behind it.
 EOF
     exit 0
     ;;

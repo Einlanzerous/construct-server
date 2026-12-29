@@ -37,8 +37,8 @@ run-name: ${{ inputs.kind }} ${{ inputs.service }} → ${{ inputs.version }}${{ 
 # deployed by deploy.yml. Signet is a host binary under systemd: it pins SIGNET_VERSION
 # in versions-host.env and is deployed by deploy-signet.yml, which carries the matching
 # path trigger. Everything above the file split is identical — the direction, the
-# required reason, the production-promote gate, the trailers — because "make prod run
-# this exact version" is the same operation whatever runs it.
+# required reason, the human gate, the trailers — because "make prod run this exact
+# version" is the same operation whatever runs it.
 #
 # The split itself is forced rather than chosen: deploy-scope.sh maps each changed pin in
 # versions.env onto compose services and refuses one that no image interpolates, which
@@ -123,7 +123,7 @@ on:
           - switchyard
           - trestle
       version:
-        description: "Target tag — major.minor (1.11). signet takes a FULL release tag (v1.9.1), satlink a full version (0.11.0). A sha only to roll back to a pin from before SERV-125"
+        description: "Target tag — major.minor (1.11). signet takes a FULL release tag (v1.9.1), satlink a full version (0.11.0). A rollback must name an older version than the current pin"
         required: true
         type: string
       kind:
@@ -158,37 +158,79 @@ on:
 #
 # It is an ATTESTATION, NOT AN AUTHENTICATION, and the distinction should not be blurred:
 # whoever holds the dispatch token can put any string here. That is acceptable because it
-# is not what authorises anything — the `production-promote` reviewer is, and GitHub
-# records the approver independently of this field. Blank means "trust github.actor",
-# which is why the default is empty rather than a placeholder.
+# is not what authorises anything — the environment's protection rule is (see `repoint`),
+# and GitHub records who or what approved independently of this field. Blank means "trust
+# github.actor", which is why the default is empty rather than a placeholder.
 
-# Two version changes at once would both edit versions.env from the same base and the
-# loser's push would be rejected. Queue them instead — cancel-in-progress would be wrong
-# here, since a cancelled promote may already have pushed.
+# Two version changes at once would both edit versions.env from the same base. Queue them —
+# cancel-in-progress would be wrong here, since a cancelled promote may already have pushed.
+#
+# One group per kind (SERV-197): a run waiting at its gate holds its group, and a promote
+# stuck waiting must not queue the rollback behind it. A promote and a rollback can then
+# overlap; the push rebases first, so a collision fails the later one with nothing pushed.
+# After that, re-run a failed rollback, but NOT a failed promote of the same service: it
+# would put back the version just rolled away from.
 concurrency:
-  group: version-change
+  group: version-change-${{ inputs.kind }}
   cancel-in-progress: false
 
 jobs:
+  # Which environment `repoint` waits on. The names and the service list live only in
+  # tools/promote-gate-app/src/gate.ts, so the job and the gate check cannot disagree.
+  route:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      environment: ${{ steps.route.outputs.environment }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Choose the environment
+        id: route
+        env:
+          KIND: ${{ inputs.kind }}
+          SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          node -e 'if (parseInt(process.versions.node, 10) < 24) { console.error(`Error: needs Node 24, found ${process.version}`); process.exit(1); }'
+          node tools/promote-gate-app/src/promote.ts route
+
   repoint:
+    needs: route
     runs-on: self-hosted
 
-    # THE MANUAL GATE. IDEA-19 is explicit that this needs no code: an Environment with
-    # required reviewers makes GitHub hold the job until someone approves, so there is no
-    # approval UI to build and no state machine to get wrong.
+    # THE GATE. GitHub holds this job until the environment's protection rules pass:
     #
-    # This is deliberately NOT `home-server`. That environment holds PROD_ENV_FILE and is
-    # consumed by deploy.yml on every push; adding required reviewers to it would put a
-    # human approval in front of every ordinary deploy. A separate environment gates the
-    # promote without touching the deploy path. It needs no secrets of its own.
-    environment: production-promote
+    #   rollback, any service           production-rollback   a required reviewer
+    #   promote of lyceum, switchyard   production-promote    Switchyard's App, or a reviewer
+    #   promote of anything else        production-reviewed   a required reviewer
+    #
+    # Switchyard's App (SWY-431) approves only a run that matches a request a person made on
+    # its gate page. Only the services that page can request may use it. Rollbacks never do:
+    # Switchyard may be the thing that broke.
+    #
+    # None of these is `home-server`. That environment holds PROD_ENV_FILE and is consumed
+    # by deploy.yml on every push; a reviewer there would put a human approval in front of
+    # every ordinary deploy. Each of these three holds PROMOTE_PUSH_TOKEN and nothing else.
+    environment: ${{ needs.route.outputs.environment }}
 
     permissions:
-      # Applies to GITHUB_TOKEN, which is still what the two assertion steps use for
-      # `gh api`. The pin commit itself goes out over PROMOTE_PUSH_TOKEN — see the
-      # checkout step — so `contents: write` here is not what makes the push work.
+      # Applies to GITHUB_TOKEN, which the gate check uses to read the environment. The pin
+      # commit itself goes out over PROMOTE_PUSH_TOKEN — see the checkout step — so
+      # `contents: write` here is not what makes the push work.
       contents: write
       packages: read # read image manifests to verify the tag exists
+      actions: read # read the environment's rules, Switchyard's App rule included
 
     steps:
       - name: Checkout main
@@ -220,6 +262,10 @@ jobs:
           token: ${{ secrets.PROMOTE_PUSH_TOKEN }}
           persist-credentials: true
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Verify the approval gate actually exists
         # `environment:` above silently does nothing if the environment has no protection
         # rules — and GitHub CREATES a missing environment on first use, unprotected. So
@@ -230,27 +276,18 @@ jobs:
         # it commits, and it turns a silent hole into a one-time setup error. Same
         # reasoning as deploy.yml's pinned-image assertion: the guard exists because the
         # thing it guards fails quietly.
+        #
+        # An empty or wrong environment name fails here too. What counts as a gate for each
+        # environment is `checkGate` in tools/promote-gate-app/src/gate.ts.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENVIRONMENT: ${{ needs.route.outputs.environment }}
+          KIND: ${{ inputs.kind }}
+          SERVICE: ${{ inputs.service }}
         run: |
           set -euo pipefail
-          if ! rules="$(gh api "repos/${GITHUB_REPOSITORY}/environments/production-promote" --jq '.protection_rules[].type' 2>/dev/null)"; then
-            echo "Error: cannot read the 'production-promote' environment."
-            echo "Either it does not exist, or the token cannot see it. Create it under"
-            echo "Settings > Environments and add at least one required reviewer."
-            exit 1
-          fi
-          if ! printf '%s\n' "$rules" | grep -qx 'required_reviewers'; then
-            echo "Error: the 'production-promote' environment has no required reviewers,"
-            echo "so this promote was NOT gated by a human."
-            echo
-            echo "Found protection rules: ${rules:-<none>}"
-            echo
-            echo "Add one under Settings > Environments > production-promote >"
-            echo "Required reviewers. Nothing was committed."
-            exit 1
-          fi
-          echo "Gate present: this run was approved by a required reviewer."
+          node -e 'if (parseInt(process.versions.node, 10) < 24) { console.error(`Error: needs Node 24, found ${process.version}`); process.exit(1); }'
+          node tools/promote-gate-app/src/promote.ts gate
 
       - name: Verify the push credential is present
         # An empty secret is not a credential (the CLAUDE.md invariant). If
@@ -264,10 +301,11 @@ jobs:
         # halfway through fixing an outage.
         env:
           PROMOTE_PUSH_TOKEN: ${{ secrets.PROMOTE_PUSH_TOKEN }}
+          ENVIRONMENT: ${{ needs.route.outputs.environment }}
         run: |
           set -euo pipefail
           if [ -z "${PROMOTE_PUSH_TOKEN:-}" ]; then
-            echo "Error: PROMOTE_PUSH_TOKEN is not set."
+            echo "Error: PROMOTE_PUSH_TOKEN is not set on the '$ENVIRONMENT' environment."
             echo
             echo "This workflow pushes the pin change to main, which is protected by the"
             echo "Proect Main ruleset. GITHUB_TOKEN cannot bypass it, and GitHub Actions"
@@ -275,11 +313,13 @@ jobs:
             echo "part of the owner organization). So the push needs a PAT, which"
             echo "authenticates as the admin user and bypasses via the existing entry."
             echo
-            echo "Mint a fine-grained PAT with 'contents: write' on this repo only, then:"
-            echo "  signet set --project construct-server --name PROMOTE_PUSH_TOKEN"
+            echo "It is an environment secret, so each promote environment needs its own"
+            echo "Signet target. If the vault already holds it:"
             echo "  signet target add --secret construct-server/PROMOTE_PUSH_TOKEN \\"
-            echo "      --gh-repo Einlanzerous/construct-server"
-            echo "  signet sync"
+            echo "      --gh-repo Einlanzerous/construct-server --gh-environment $ENVIRONMENT"
+            echo "  signet sync --secret construct-server/PROMOTE_PUSH_TOKEN"
+            echo "If not, first mint a fine-grained PAT with 'contents: write' on this repo"
+            echo "only, and: signet set --project construct-server --name PROMOTE_PUSH_TOKEN"
             echo
             echo "Verify the grant actually took — SGNT-29 is the bug where exactly this"
             echo "kind of grant 403'd while 'signet sync --check' reported it healthy."
@@ -319,6 +359,16 @@ jobs:
           echo "PIN_KEY=$key" >> "$GITHUB_ENV"
           echo "PIN_FILE=$file" >> "$GITHUB_ENV"
           echo "Service '$SERVICE' pins via $key in $file"
+
+      - name: Refuse a rollback that does not go backwards
+        # Rollbacks do not wait on the promote gate, so without this `kind: rollback` would
+        # be a way to move prod forward past it (SERV-197). It compares pins, not running
+        # images; the rules are in tools/promote-gate-app/src/rollback.ts. The satlink,
+        # chronicle and signet checks below still apply.
+        if: inputs.kind == 'rollback'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node tools/promote-gate-app/src/promote.ts direction
 
       # SATLINK_TAG is deliberately a full version (versions.env says why): a release that
       # needs a new variable must not float in under a pin that predates its compose block.
@@ -700,8 +750,8 @@ jobs:
           # every later step, and those are `run:` blocks executed by
           # `bash --noprofile --norc`, which still sources $BASH_ENV. On a self-hosted
           # runner that is arbitrary code as the user owning the deploy root. The
-          # production-promote reviewer bounds it and is not a control you would want to
-          # be relying on, since nothing in the approval prompt shows this input.
+          # environment's gate bounds it and is not a control you would want to be relying
+          # on, since nothing in a reviewer's approval prompt shows this input.
           echo "PROMOTE_ACTOR=$actor" >> "$GITHUB_ENV"
 
           if [ "$KIND" = "rollback" ]; then

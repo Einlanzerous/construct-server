@@ -65,11 +65,13 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   fires on push to `main` touching stack paths; service repos fire `repository_dispatch`.
 - **Change a service's version with `promote.yml`** (Actions > Promote / Rollback), not by
   hand-editing `versions.env`. It verifies the tag, then commits; `deploy.yml` does the
-  deploying, so there is one deploy path. Its gate is the `production-promote`
-  Environment. The push to `main` needs `PROMOTE_PUSH_TOKEN` (a PAT; `GITHUB_TOKEN`
+  deploying, so there is one deploy path. Its gate is a GitHub Environment chosen by
+  `tools/promote-gate-app/src/gate.ts`: `production-promote` (Switchyard's App) for a
+  promote of lyceum or switchyard, `production-reviewed` (a reviewer) for any other promote,
+  `production-rollback` (a reviewer) for every rollback, which must go backwards. The push to `main` needs `PROMOTE_PUSH_TOKEN` (a PAT; `GITHUB_TOKEN`
   cannot bypass the `Protect Main` ruleset), so `promote.yml` must never also dispatch
-  `deploy.yml`. `PROMOTE_DISPATCH_TOKEN` lets Switchyard *ask* for a promote and nothing
-  more. Rationale and the mint runbook: `docs/delivery-pipeline.md`.
+  `deploy.yml`. `PROMOTE_DISPATCH_TOKEN` lets Switchyard *ask* for a promote;
+  its App key lets it *approve* one a person requested, for those two services only. Rationale and the mint runbook: `docs/delivery-pipeline.md`.
 - Stack secrets reach the deploy as `PROD_ENV_FILE` (Environment secret on `home-server`;
   dev: `DEV_ENV_FILE` on `home-server-dev`). **Signet renders both; never `gh secret set`
   them** — the next `signet sync` reverts it. Change the vault and sync. Workflow-only
@@ -259,8 +261,10 @@ configures still come up". Per-check notes (when, why, failure modes):
   key-set change.
 - `make env-ownership-check` / `make dev-env-ownership-check` after changing what the vault
   delivers. Host-side, not a deploy gate.
+- `make promote-gate-app-test` after touching `tools/promote-gate-app` or `promote.yml`.
 - `make promote-dispatch-check` (`vault=1`, `dispatch=1`) after minting or rotating
-  `PROMOTE_DISPATCH_TOKEN`; cancel the run `dispatch=1` creates. See
+  `PROMOTE_DISPATCH_TOKEN`; cancel the run `dispatch=1` creates (it waits on
+  `production-reviewed`). See
   `docs/delivery-pipeline.md`.
 - `make chronicle-upstream-check` after minting or rotating `CHRONICLE_SWITCHYARD_TOKEN`.
 - `make base-images-check [dir=~/projects]` after editing any Dockerfile in any estate repo

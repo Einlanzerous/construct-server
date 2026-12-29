@@ -20,8 +20,9 @@ Credentials only a **workflow** uses (the reviewer's tokens) are repo-level
 and managed by Signet: `signet set --project construct-server --name X`, then
 `signet target add --secret construct-server/X --gh-repo owner/name`, then
 `signet sync`. Rotation happens in the vault, not per repo. Moving these onto
-a GitHub Environment is partly done — `PROMOTE_PUSH_TOKEN` already targets the
-`production-promote` environment; the rest are still repo-level.
+a GitHub Environment is partly done — `PROMOTE_PUSH_TOKEN` targets each promote
+environment (`production-promote`, `production-reviewed`, `production-rollback`), one
+Signet target per environment; the rest are still repo-level.
 
 ## The `imperium-loop` Signet project
 
