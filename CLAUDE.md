@@ -24,7 +24,7 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 - `db/` — `init-db.sh` (shared Postgres bootstrap) and `init-private-db.sh`
   (`postgres-private`, first init only). Details in `docs/stack-service-notes.md`.
 - `ansible/` — host-level ops, not container config. Includes the `delivery_prober`
-  role. The runner is registered by hand; ansible has no role for it.
+  role. Ansible has no role for the runners; `scripts/init_runner.sh` sets one up.
 - `scripts/` — deploy gates and checks; each `make` target below names its script.
 - `tools/` — standalone programs (Go, and `tools/base-images`, TypeScript). Not synced to the
   deploy root and not in `deploy.yml`'s `paths:`, so changing one deploys nothing.
@@ -176,7 +176,7 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
 - **The runner has a bare system PATH.** Anything under `$HOME` (ansible, bun, fnm shims)
   is invisible; add it via `$GITHUB_PATH` and check for it explicitly. `node` is pinned for
   every runner by `scripts/runner-node-path.sh`; never copy another runner's `.path`.
-  Runners are registered by hand.
+  A repo's runner is set up by the operator with `sudo scripts/init_runner.sh <service>`.
 - **Every runner shares one `$HOME` (user `magos`), so a job must never write a fixed path
   under `$HOME` or `/tmp`.** Use `$RUNNER_TEMP`. The reviewer and verifier run the host's
   `~/.local/bin/claude` via `path_to_claude_code_executable`, so `claude update`
@@ -269,6 +269,7 @@ configures still come up". Per-check notes (when, why, failure modes):
 - `make lint-gate` / `make lint-gate-test` / `make lint-gate-install` / `make
   lint-gate-status`; re-install after pulling a change to `scripts/lint-gate.sh`.
 - `make probe-status` / `make probe-delivery` after touching the prober or its role.
+- `make init-runner-test` after touching `scripts/init_runner.sh` or `scripts/runner-node-path.sh`.
 - `make runner-node-path` (`fix=1`, `restart=1`) after a reboot, runner registration or an
   `fnm default` change.
 - `make versions` / `make dev-versions` for what is actually running (read the revision

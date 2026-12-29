@@ -1,0 +1,31 @@
+name: Init runner check
+
+# SERV-530: scripts/init_runner.sh against stand-ins for gh, config.sh, svc.sh and systemctl.
+# Narrow path filter; nothing here touches a host or registers a runner.
+
+on:
+  push:
+    paths:
+      - 'scripts/init_runner.sh'
+      - 'scripts/runner-node-path.sh'
+      - 'scripts/test/test-init-runner.sh'
+      - '.github/workflows/init-runner-check.yml'
+  pull_request:
+    paths:
+      - 'scripts/init_runner.sh'
+      - 'scripts/runner-node-path.sh'
+      - 'scripts/test/test-init-runner.sh'
+      - '.github/workflows/init-runner-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sets up, takes over, skips and refuses as it should, and never shows the token
+        run: ./scripts/test/test-init-runner.sh

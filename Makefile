@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test runner-node-path edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test runner-node-path init-runner-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -182,6 +182,11 @@ promote-gate-app-test:
 #        make runner-node-path restart=1  (restart idle runners on an old .path; sudo)
 runner-node-path:
 	./scripts/runner-node-path.sh $(if $(restart),--restart,$(if $(fix),--fix))
+
+# SERV-530: scripts/init_runner.sh against stand-ins for gh, config.sh, svc.sh and systemctl.
+# The script itself is run by the operator, with sudo: docs/runner.md.
+init-runner-test:
+	@./scripts/test/test-init-runner.sh
 
 # The SERV-58 push gate: run this repo's own format/lint checks the way the pre-push hook
 # would. Useful on its own, and the fastest way to see what the gate sees.

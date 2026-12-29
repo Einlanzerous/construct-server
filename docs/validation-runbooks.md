@@ -121,6 +121,8 @@ copy is a copy, and `make lint-gate-status` is what surfaces the drift.
 the service landing in `failed` while the timer keeps cheerfully firing it.
 `make probe-delivery` runs one probe now, using the deployed credential rather
 than one you exported by hand.
+`make init-runner-test` after touching `scripts/init_runner.sh` or
+`scripts/runner-node-path.sh`; it uses stand-ins and touches no runner.
 `make runner-node-path` after a reboot, after registering a runner, or after
 `fnm default` moves — it prints which node every self-hosted runner resolves and
 whether the running listener has loaded the file it sits beside (SERV-135). `fix=1`

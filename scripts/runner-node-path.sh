@@ -31,6 +31,7 @@
 #   ./scripts/runner-node-path.sh            check: per-runner table, exit 1 on any defect
 #   ./scripts/runner-node-path.sh --fix      rewrite every .path, then check
 #   ./scripts/runner-node-path.sh --restart  restart idle runners whose live PATH != .path (sudo)
+#   --only NAME    with any of these: just ~/runners/NAME, e.g. for scripts/init_runner.sh
 #   RUNNERS_ROOT   parent of the runner directories        (default: $HOME/runners)
 #   NODE_BIN_DIR   the directory node must resolve from     (default: fnm's default alias)
 set -euo pipefail
@@ -40,14 +41,22 @@ NODE_BIN_DIR="${NODE_BIN_DIR:-$HOME/.local/share/fnm/aliases/default/bin}"
 MULTISHELL_RE='^/run/user/[0-9]+/fnm_multishells/'
 SYSTEM_DIR_RE='^/(usr|bin|sbin)(/|$)'
 
-mode=check
-case "${1:-}" in
-  "" ) ;;
-  --fix ) mode=fix ;;
-  --restart ) mode=restart ;;
-  -h|--help ) sed -n '2,/^set -euo/{/^set -euo/!p;}' "$0"; exit 0 ;;
-  * ) echo "unknown argument: $1" >&2; exit 2 ;;
-esac
+mode=check only=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fix ) mode=fix ;;
+    --restart ) mode=restart ;;
+    --only )
+      only="${2:-}"
+      if [ -z "$only" ] || [ ! -f "$RUNNERS_ROOT/$only/.path" ]; then
+        echo "--only needs the name of a folder in $RUNNERS_ROOT that has a .path" >&2; exit 2
+      fi
+      shift ;;
+    -h|--help ) sed -n '2,/^set -euo/{/^set -euo/!p;}' "$0"; exit 0 ;;
+    * ) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 if [ ! -x "$NODE_BIN_DIR/node" ]; then
   echo "NODE_BIN_DIR=$NODE_BIN_DIR holds no executable node — nothing to point runners at" >&2
@@ -56,6 +65,7 @@ fi
 
 runner_dirs() {
   local d
+  if [ -n "$only" ]; then printf '%s\n' "$RUNNERS_ROOT/$only"; return; fi
   for d in "$RUNNERS_ROOT"/*/; do
     [ -f "$d.path" ] && printf '%s\n' "${d%/}"
   done
@@ -144,12 +154,12 @@ check() {
   done
   echo
   if [ "$defects" = 0 ] && [ "$disagree" = 0 ]; then
-    echo "every .path resolves node to $NODE_BIN_DIR/node"
+    echo "${only:-every} .path resolves node to $NODE_BIN_DIR/node"
   else
-    echo "$defects runner(s) resolve node from somewhere other than $NODE_BIN_DIR — run: $0 --fix"
+    echo "$defects runner(s) resolve node from somewhere other than $NODE_BIN_DIR — run: $0 --fix${only:+ --only $only}"
   fi
   if [ "$pending" != 0 ]; then
-    echo "$pending runner(s) are running an older .path — run: $0 --restart"
+    echo "$pending runner(s) are running an older .path — run: $0 --restart${only:+ --only $only}"
   fi
   [ "$defects" = 0 ] && [ "$disagree" = 0 ] && [ "$pending" = 0 ]
 }
