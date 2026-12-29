@@ -26,7 +26,7 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 - `ansible/` — host-level ops, not container config. Includes the `delivery_prober`
   role. Ansible has no role for the runners; `scripts/init_runner.sh` sets one up.
 - `scripts/` — deploy gates and checks; each `make` target below names its script.
-- `tools/` — standalone programs (Go, and `tools/base-images`, TypeScript). Not synced to the
+- `tools/` — standalone programs (Go or TypeScript). Not synced to the
   deploy root and not in `deploy.yml`'s `paths:`, so changing one deploys nothing.
 - `services/` — first-party source that has not graduated to its own repo
   (`cf-access-guard`, `comfyui`).
@@ -220,6 +220,9 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   that suffix is how `check-edge-auth.sh` finds the backends that read the tag (`switchyard-mcp` and
   `switchyard` carry it; both must, or every forwarded call 401s green). `__HEITAN_ACCESS_AUD__`
   placeholders are `PEND` under `--config-only` and a FAIL in a deploy. `docs/zerogravity-edge.md` §5.
+- **Every MCP goes through heitan; none gets its own router or hostname** (`PRINCIPLES.md` §2).
+  `mcp-gateway.yml` runs `make mcp-gateway-check` and fails a PR that adds one
+  (`make mcp-gateway-test` proves it can go red). Its one exception is SERV-414's.
 - **Who may run `purser set-access --apply`** (it opens or closes a live app): an agent only
   when the operator named the app and who gets in. Preview first and check it matches what was
   said; stop and ask if it shows anything the operator did not mention; afterwards report who

@@ -1,0 +1,22 @@
+{
+  "name": "@construct/mcp-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fails when an estate MCP is routed at its own hostname instead of going through heitan (SERV-539). Node runs the TypeScript directly.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "check": "node src/check.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

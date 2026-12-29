@@ -67,7 +67,7 @@ default is a common-but-wrong instinct worth pushing back on explicitly.
 | LLM (local) | Ollama + `gemma4:31b` | Local-first. See §7. |
 | LLM (cloud) | Claude 5 family (Opus 5 / Sonnet 5) | Escalation, not default. |
 | Auth | Per-actor bearer tokens | Switchyard-style: one token per service. |
-| Agent surface (MCP) | **Streamable HTTP, hosted, behind Cloudflare Access** (the SERV-98 pattern, built as SERV-99 / SERV-100) | Every estate MCP is to be reachable over HTTP at a hostname on the estate domain, from here on. Not all are yet: Chronicle's hosted endpoint is pending SERV-231. A stdio entrypoint may exist as a local or development transport, but no new MCP ships stdio-only and stdio is not the supported surface. Per-service hostnames are the interim shape; the single way in is SERV-261. |
+| Agent surface (MCP) | **Streamable HTTP, hosted, behind Cloudflare Access** (the SERV-98 pattern, built as SERV-99 / SERV-100) | Every estate MCP is reached through **heitan**, the one gateway (see below). Not all are yet: Chronicle's hosted endpoint is pending SERV-231. A stdio entrypoint may exist as a local or development transport, but no new MCP ships stdio-only and stdio is not the supported surface. |
 | Secrets | Signet | The vault is the intended source of truth, and `signet render` writes the env files it manages. It does not yet cover every path — a deploy-time secret can legitimately live only in a GitHub Environment. Check `signet status` before assuming. |
 | Containers | Docker Compose, `construct-server` | All services on `construct_net`. |
 | Base images | A **supported** cycle, named to cycle precision | `alpine:3.23`, `node:24-alpine`, `golang:1.26-bookworm` — never `alpine:3`, `nginx:alpine` or `latest`, and never a cycle endoflife.date lists as EOL. Checked every Monday by construct-server's `base-images.yml` across every repo; `docs/base-images.md` there is the rule. A new Dockerfile written from an older one inherits its base — check before copying. |
@@ -75,6 +75,20 @@ default is a common-but-wrong instinct worth pushing back on explicitly.
 
 When deviating, say so out loud and explain why — usually the deviation is the
 right call, but it should be visible.
+
+### Every MCP goes through heitan
+
+Heitan (`heitan.zerogravity.industries`) is the estate's single MCP gateway (owner
+decision 2026-12-29). Every new MCP goes behind it.
+
+- A service's MCP listens on `construct_net`, on its own port, and has no hostname,
+  router or Access application of its own. Heitan reaches it there as a backend.
+- **Why:** one address and one sign-in for a client to set up, one place that decides
+  which tools an agent sees (heitan's bundles), and one public door to guard. A
+  second address skips the bundles and is one more Access application to get wrong.
+- construct-server's `mcp-gateway.yml` fails a PR that routes an MCP at its own
+  hostname. The one exception is `mcp.zerogravity.industries`, which predates heitan;
+  SERV-414 removes it. Do not add another.
 
 ### Browser floor: Firefox 160
 

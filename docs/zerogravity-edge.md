@@ -498,6 +498,9 @@ heitan's `docs/decisions/serv-267-heitan-v1.md`. In the plan, read `estate-mcp` 
 
 The origin half is in this repo: the `heitan` service, its `internal`-only router behind
 `cf-access-jwt`, its `CF_ACCESS_AUD_MAP` entry. The Zero Trust half cannot be made from a file.
+An MCP behind it has no hostname of its own (`PRINCIPLES.md` §2); `make mcp-gateway-check`
+fails when a router gives it one. It reads files, so a tunnel route made in the dashboard
+straight to an MCP container is not visible to it.
 **heitan holds no credential.** It verifies each caller's assertion against **its own** AUD and
 forwards the same `Cf-Access-Jwt-Assertion`, unchanged, to a backend MCP over `construct_net`
 (`HEITAN_BACKEND_SWITCHYARD_URL=http://switchyard-mcp:4080/mcp`, never through Traefik, whose
