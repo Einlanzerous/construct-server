@@ -94,6 +94,7 @@ case "$1" in
             ;;
           *pg_dump*)
             db="$(printf '%s' "$script" | sed -n "s/.*-d '\([^']*\)'.*/\1/p")"
+            echo "dump $container $script" >>"${MOCK_LOG:-/dev/null}"
             if [ "$db" = "${MOCK_FAIL_DB:-}" ]; then exit 1; fi
             if [ "$db" = "${MOCK_EMPTY_DB:-}" ]; then exit 0; fi
             if [ "$db" = "${MOCK_DUMP_HANG_DB:-}" ]; then sleep "${MOCK_DUMP_HANG_SEC:-3}"; fi

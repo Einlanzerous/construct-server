@@ -3153,6 +3153,114 @@ services:
     stop_grace_period: 30s
     logging: *journald-logging
 
+  # --- POSTGRES FOR PAQUEBOT — PAQ-18 ---
+  # Paquebot's own cluster, holding a copy of its owner's mail and calendar and the
+  # sealed mailbox sign-ins. Its own, so neither the shared cluster's admin password nor
+  # another service's role is a way to them. No published port and not on construct_net:
+  # only `paquebot` shares paquebot_db_net with it. As with postgres-private, that keeps
+  # other services out, not the host's docker socket.
+  #
+  # The log settings are postgres-private's, for the same reason: a failed statement's
+  # text, its DETAIL or a quoted bad input would put mail in `docker logs` and Dozzle.
+  #
+  # Backed up nightly as label `paquebot`, WITHOUT the mail copy or the sign-ins
+  # (BACKUP_EXCLUDE_TABLE_DATA_PAQUEBOT in config/backup/backup.conf). Provisioned by
+  # db/init-paquebot-db.sh on first init only; see that file for rotation.
+  postgres-paquebot:
+    image: postgres:16.15-alpine@sha256:44c4ee9810eff91f7eab4d822642e01115b1a9eccce4bcbdde7604752d68eac6
+    container_name: postgres-paquebot
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_messages=fatal
+    volumes:
+      - postgres_paquebot_data:/var/lib/postgresql/data
+      - ./db/init-paquebot-db.sh:/docker-entrypoint-initdb.d/init-paquebot-db.sh:ro
+    environment:
+      - POSTGRES_USER=paquebot_admin
+      - POSTGRES_DB=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PAQUEBOT_PASSWORD}
+      - PAQUEBOT_DB_PASSWORD=${PAQUEBOT_DB_PASSWORD}
+    # Over TCP, not the socket: during first init the entrypoint runs a temporary server
+    # on the socket only, which must not count as healthy.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paquebot_admin", "-d", "postgres"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 512m
+    networks:
+      - paquebot_db_net
+
+  # --- PAQUEBOT (mail and calendar; port 4033) — PAQ-18 ---
+  # One static Go binary with a Vue app embedded. It migrates its database at boot, after
+  # refusing to serve if its role is a superuser, has cluster attributes, belongs to
+  # another role or can reach another database.
+  #
+  # NOT REACHABLE YET, on purpose: no router, no hostname, no published port, and
+  # PAQUEBOT_API_CLOSED=1 refuses every /api/ request, because there is no Cloudflare
+  # Access application to verify a person against. The probes and the static app answer on
+  # construct_net. When it gets a web address, CF_ACCESS_AUD replaces PAQUEBOT_API_CLOSED
+  # in the same change as the router.
+  #
+  # The agents' MCP listener is off: PAQUEBOT_MCP_PORT (4034) and
+  # PAQUEBOT_CF_ACCESS_GATEWAY_AUD are both left out, and PAQ-20 adds them together (one
+  # alone refuses to boot). That port never gets a router or a published port.
+  #
+  # PAQUEBOT_MICROSOFT_CLIENT_ID is left out too: only `paquebot account add` reads it,
+  # and PAQ-19 connects the first mailbox.
+  #
+  # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in
+  # the delivery ledger from the deploy root, never with --allow-no-version:
+  #   ./scripts/register-delivery-service.sh paquebot 4033
+  paquebot:
+    image: ghcr.io/einlanzerous/paquebot:${PAQUEBOT_TAG:-latest}
+    container_name: paquebot
+    restart: unless-stopped
+    # The port that serves /healthz, for Satlink's target derivation (SATL-128). Must equal
+    # PAQUEBOT_PORT below.
+    labels:
+      construct.healthz-port: "4033"
+    environment:
+      - PAQUEBOT_PORT=4033
+      # Keyword/value with the password single-quoted, as alembic and genzo: no character
+      # in it needs URL-escaping.
+      - PAQUEBOT_DATABASE_URL=host=postgres-paquebot port=5432 user=paquebot password='${PAQUEBOT_DB_PASSWORD}' dbname=paquebot sslmode=disable
+      # The owner allowlist: an email address, so it comes from the vault.
+      - PAQUEBOT_OWNER_EMAILS=${PAQUEBOT_OWNER_EMAILS}
+      # Seals the mailbox sign-ins. Losing or changing it means signing in to every
+      # mailbox again; nothing else depends on it.
+      - PAQUEBOT_CREDENTIAL_KEY=${PAQUEBOT_CREDENTIAL_KEY}
+      - PAQUEBOT_API_CLOSED=1
+    networks:
+      # construct_net for the delivery probe and, later, the way out to Microsoft Graph.
+      - construct_net
+      - paquebot_db_net
+    # Plain ordering: it exits on an unreachable database and `restart` brings it back.
+    depends_on:
+      - postgres-paquebot
+    # /healthz, never /readyz, which answers 503 on a database blip.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4033/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    # Must EXCEED the binary's fixed 10s shutdown grace.
+    stop_grace_period: 30s
+    logging: *journald-logging
+
   # --- SATLINK (estate health dashboard) — SERV-295 / SATL-15 ---
   # Bun + Hono + a Vue SPA in one image (published by the satlink repo). It reads
   # the estate rather than serving it: the Traefik access log, Postgres stats, the
@@ -3756,6 +3864,7 @@ volumes:
   copyparty_data:
   postgres_data:
   postgres_private_data:
+  postgres_paquebot_data:
   switchyard_uploads:
   argosy_artwork:
   argosy_subtitles:
@@ -3794,6 +3903,16 @@ networks:
   private_db_net:
     name: private_db_net
     internal: true
+
+  # postgres-paquebot and paquebot, and nothing else (PAQ-18). No route out, and the
+  # `isolated` gateway mode also stops the host reaching the database through the bridge
+  # address, which `internal` alone does not (measured for plimsoll_ai, below).
+  paquebot_db_net:
+    name: paquebot_db_net
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
   # plimsoll and plimsoll-llm, and nothing else (PLIM-14). Measured on a throwaway
   # probe network: `internal: true` alone still lets the host reach a container through

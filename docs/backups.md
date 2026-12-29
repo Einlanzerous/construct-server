@@ -36,13 +36,14 @@ backup.
 
 ## What gets backed up
 
-Two Postgres clusters, each backed up from its own container so client/server
+Three Postgres clusters, each backed up from its own container so client/server
 version skew is structurally impossible (a cluster is a config entry, so more can be added):
 
 | Cluster | Container | Admin role | Notes |
 |---|---|---|---|
 | `shared` | `postgres` | `postgres` (default) | This stack's own cluster — 15 real service databases plus scratch/test copies. |
 | `private` | `postgres-private` | `private_admin` | Off `construct_net`, no published port (PLIM-8). The job uses `docker exec`, so it needs neither a route nor a new credential. Floor: `plimsoll`, `postgres`. |
+| `paquebot` | `postgres-paquebot` | `paquebot_admin` | Paquebot's own (PAQ-18), on `paquebot_db_net` only. Dumped **without** the mail copy or the mailbox sign-ins, see below. Floor: `paquebot`, `postgres`. |
 
 > **`argosy` is no longer a separate cluster** (SERV-245). The standalone
 > `argosy-db-1` project was retired and the stack's `argosy` service uses the
@@ -81,6 +82,26 @@ narrows what gets backed up.
 `postgres` (the maintenance database) is included in both floors deliberately
 — dumping it costs nothing, and it keeps the floor's rule simple: every real,
 non-scratch database, full stop.
+
+### Tables dumped without their rows (PAQ-18)
+
+`BACKUP_EXCLUDE_TABLE_DATA_<LABEL>` in `backup.conf` lists `database:schema.table`
+entries whose rows stay out of the dump (`pg_dump --exclude-table-data`). The table
+itself is dumped, so a restore has the whole schema. A malformed entry, or one naming a
+database outside the cluster's floor, stops the run before any dump. A table nobody
+listed is dumped in full, so **a new Paquebot table that holds mail has to be added**.
+
+Only Paquebot uses it. What a restore brings back, and what it does not:
+
+| | Tables | After a restore |
+|---|---|---|
+| Kept | everything not listed: `owners`, `accounts`, `event_decisions`, `access_log`, and later rules and sorting | as it was that night |
+| Left out | `messages`, `attachments`, `folders`, `calendars`, `events`, `sync_state` | Paquebot fetches them again from the provider |
+| Left out | `credentials` | sign in to each mailbox again |
+
+The mail is a copy the provider still has, and `desk` is append-only, so a message
+deleted from the mailbox could otherwise live on there. `sync_state` has to go with it:
+restored bookmarks beside empty tables would mean the old mail is never fetched.
 
 ## Docker volumes (SERV-254)
 
