@@ -15,8 +15,8 @@ the shell that ran `config.sh` had, and an fnm shell's PATH names a per-shell
 silently falls through to the system v18 (EOL April 2025). Nine of thirteen runners
 carried one; five had already flipped. Every `.path` under `~/runners/` now names
 fnm's `default` alias instead, so they all resolve the same node and the answer was
-chosen rather than inherited. **Runners are registered by hand, and ansible has no
-role for them** (SERV-181). The `github_runner` role that used to exist passed
+chosen rather than inherited. **Ansible has no role for
+runners** (SERV-181). The `github_runner` role that used to exist passed
 `--replace` with no `--name`, so a completed `site.yml` run would have re-registered
 the live `imperial-construct` runner from a second directory, `~/actions-runner`, on
 the tarball's 2.321.0 and a bare system PATH. It never got that far — its
@@ -26,6 +26,24 @@ rewrite changes nothing until the runner restarts; the script reports the live
 listener's PATH beside the file for that reason. **Never copy another runner's
 `.path`** when adding one — run the script, which is what `~/runners/POOL-README.md`
 now says.
+**A repo's runner is set up with one command** (SERV-530), run by the operator because it
+needs sudo:
+
+```bash
+cd /opt/construct-server && sudo scripts/init_runner.sh <service>
+```
+
+It registers `<repo>-runner` in `~/runners/<service>-runner` (or uses an existing
+`~/runners/<service>`), pins its node, installs and starts the systemd unit, and prints a
+check of each. `--repo` is for a repo not named after its service. A runner that is
+registered but was started by hand is taken over: stopped, then run as a service. Running it
+again changes nothing. It exits 3 and changes nothing when a job is in progress, never
+passes `--replace` (SERV-181), and refuses a public repo unless given `--allow-public`
+(SERV-445). The new runner's `.path` is the pinned node plus the system directories, not
+the PATH of whoever ran the command. It does not set up the PR reviewer, webhooks, secrets
+or memory limits, and a second runner for the same repo is still `~/runners/POOL-README.md`.
+Changing the script: `make init-runner-test`.
+
 **Every runner shares one `$HOME`, so a job must never write a fixed path under
 it** (SERV-114). All fourteen runners run as `magos`, which makes `~` and `/tmp`
 one namespace across every repo's CI. `claude-code-action` installed Claude Code

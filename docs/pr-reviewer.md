@@ -84,36 +84,16 @@ they are explicit inputs instead: **if you pin `uses: ...@<tag>`, pin
 
 `runners/POOL-README.md` on the box covers adding a *pooled* runner to a repo
 that already has one. This is the other case, and the one an adopter is in:
-a repo's **first**. The house layout is `/home/magos/runners/<repo>/`, runner
-named `<repo>-runner`, labels `self-hosted,Linux,X64`.
+a repo's **first**. The operator runs one command (SERV-530); it needs sudo, so an agent
+does not:
 
 ```bash
-rsync -a --exclude='.credentials*' --exclude='.runner*' --exclude='.service' \
-      --exclude='.env' --exclude='.path' --exclude='_work/' --exclude='_diag/' \
-      /home/magos/runners/<sibling>/ /home/magos/runners/<repo>/
-
-cd /home/magos/runners/<repo>
-./config.sh --unattended --url https://github.com/Einlanzerous/<repo> \
-  --token "$(gh api -X POST /repos/Einlanzerous/<repo>/actions/runners/registration-token --jq .token)" \
-  --name <repo>-runner --work _work
-
-cp /home/magos/runners/<sibling>/.path .path   # config.sh writes the configuring shell's PATH
-sudo ./svc.sh install magos && sudo ./svc.sh start
+cd /opt/construct-server && sudo scripts/init_runner.sh <service>   # --repo <repo> if the names differ
 ```
 
-Three things the copy can get wrong:
-
-- **If the sibling's `bin` and `externals` are symlinks** into versioned
-  directories — which is what a runner self-update leaves behind, so some of
-  these are and some are not — `rsync` preserves the *absolute* targets and the
-  new tree quietly runs the sibling's binaries. Repoint them:
-  `ln -sfn /home/magos/runners/<repo>/bin.<ver> /home/magos/runners/<repo>/bin`,
-  and the same for `externals`.
-- **Use the stock service template.** `pool-service.template` is
-  switchyard-pool-specific — its `BUN_INSTALL_CACHE_DIR` line exists because
-  those three runners share one `$HOME` — and does not belong on a single runner.
-- **Do not pass `--labels e2e`.** Exactly one runner on this box may carry it;
-  `runners/POOL-README.md` has the whole argument.
+It registers `<repo>-runner` with the default labels, pins its node, installs the stock
+systemd unit and checks the result. What it refuses and why is in `docs/runner.md`; one
+refusal matters here: a **public** repo needs `--allow-public` (SERV-445).
 
 A job already sitting in that 24-hour queue picks the runner up as soon as it
 registers, so there is no need to cancel the run or close and reopen the PR.
