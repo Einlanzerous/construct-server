@@ -21,8 +21,8 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
   (`make comfy-*`), not deployed by CI. Rules in `services/comfyui/CLAUDE.md`.
 - `config/` — Traefik, CrowdSec, Copyparty config. `config/traefik-dev/` is the dev
   edge's own Traefik, not a leg of prod's.
-- `db/` — `init-db.sh` (shared Postgres bootstrap) and `init-private-db.sh`
-  (`postgres-private`, first init only). Details in `docs/stack-service-notes.md`.
+- `db/` — `init-db.sh` (shared Postgres bootstrap) and `init-private-db.sh` and
+  `init-paquebot-db.sh` (`postgres-private` and `postgres-paquebot`, first init only). Details in `docs/stack-service-notes.md`.
 - `ansible/` — host-level ops, not container config. Includes the `delivery_prober`
   role. Ansible has no role for the runners; `scripts/init_runner.sh` sets one up.
 - `scripts/` — deploy gates and checks; each `make` target below names its script.
@@ -49,6 +49,10 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
 - **satlink, genzo** are `internal`-only routers with `cf-access-jwt`; the app verifies the
   assertion itself. `trestle-genzo` is private (no router, no port) and genzo's originals
   are not backed up off-box.
+- **Paquebot** has no route yet: no router, hostname or published port, and its API is
+  closed (`PAQUEBOT_API_CLOSED`). `postgres-paquebot` and the MCP port (4034) must never get
+  a router, tunnel or published port. Its backup leaves out the mail copy and the mailbox
+  sign-ins; a new table that holds mail goes in `config/backup/backup.conf`.
 - Host bind mounts for satlink and genzo use `create_host_path: false`; install the host
   side before a deploy that adds or recreates the service.
 

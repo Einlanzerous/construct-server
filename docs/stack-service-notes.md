@@ -3,6 +3,22 @@
 Detail moved out of the root `CLAUDE.md` (SERV-317). The root file keeps the rule;
 this file keeps the rationale and per-service specifics.
 
+## `postgres-paquebot` and Paquebot
+
+(PAQ-18). Paquebot (port 4033) keeps a copy of its owner's mail and calendar, so it has its
+own cluster rather than a database on the shared one: its own admin role
+(`paquebot_admin`), no published port, and only `paquebot` beside it on the internal,
+gateway-isolated `paquebot_db_net`. `db/init-paquebot-db.sh` provisions it on first init
+only; rotation order is in that script's header. The backup is described under "Tables
+dumped without their rows" in `docs/backups.md`.
+
+Nothing reaches the app from outside yet. It has no router, hostname, published port or
+Access application, and `PAQUEBOT_API_CLOSED=1` makes it refuse every `/api/` request.
+`CF_ACCESS_AUD` replaces that setting in the change that adds the router, never before.
+The MCP listener (4034) is off until PAQ-20 sets `PAQUEBOT_MCP_PORT` and
+`PAQUEBOT_CF_ACCESS_GATEWAY_AUD` together, and it is for the gateway over `construct_net`
+only: never a router or a published port.
+
 ## `postgres-private` and Plimsoll
 
 (PLIM-8). First init only, unlike the script below. That cluster has its own admin

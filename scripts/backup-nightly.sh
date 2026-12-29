@@ -376,6 +376,44 @@ matches_any_pattern() {
 ANY_DUMP_FAILED=0
 FAILED_DATABASES=()
 
+# exclude_table_data_entries <label> — backup.conf's BACKUP_EXCLUDE_TABLE_DATA_<LABEL>
+# (PAQ-18), one "database:schema.table" per line; nothing when the array is not set.
+exclude_table_data_entries() {
+  local var
+  var="BACKUP_EXCLUDE_TABLE_DATA_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  declare -p "$var" >/dev/null 2>&1 || return 0
+  local -n entries="$var"
+  print_lines "${entries[@]}"
+}
+
+# The entries end up in a shell string run inside the container, and pg_dump reads them as
+# patterns, so anything but plain names is refused before any dump. A database that the
+# cluster's floor does not name is refused too: a typo there would quietly dump the rows
+# this setting exists to keep out.
+preflight_exclude_table_data() {
+  local pair label entry
+  for pair in "${BACKUP_CLUSTERS[@]}"; do
+    label="${pair##*:}"
+    local -n known="BACKUP_MUST_DUMP_$(printf '%s' "$label" | tr '[:lower:]' '[:upper:]')"
+    while IFS= read -r entry; do
+      [ -z "$entry" ] && continue
+      [[ "$entry" =~ ^[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*[.][a-z_][a-z0-9_]*$ ]] \
+        || die "$label: BACKUP_EXCLUDE_TABLE_DATA entry '$entry' is not database:schema.table"
+      printf '%s\n' "${known[@]}" | grep -qxF "${entry%%:*}" \
+        || die "$label: BACKUP_EXCLUDE_TABLE_DATA entry '$entry' names a database that is not in its must-dump floor"
+    done < <(exclude_table_data_entries "$label")
+  done
+}
+
+# exclude_table_data_flags <label> <database> — the pg_dump flags for that database, each
+# with a leading space.
+exclude_table_data_flags() {
+  local entry
+  while IFS= read -r entry; do
+    if [ "${entry%%:*}" = "$2" ]; then printf ' --exclude-table-data=%s' "${entry#*:}"; fi
+  done < <(exclude_table_data_entries "$1")
+}
+
 # dump_cluster <container> <label>
 # Populates $STAGING_DIR/<label>/ and returns the list of dumped db names on
 # stdout, one per line. Sets ANY_DUMP_FAILED / FAILED_DATABASES on a failure
@@ -434,7 +472,7 @@ dump_cluster() {
     die "$label: dumped+excluded does not reconcile with pg_database — this is a bug in the script, not the data"
   fi
 
-  local n
+  local n skip_rows
   for n in "${excluded[@]}"; do
     [ -z "$n" ] && continue
     local size
@@ -454,7 +492,9 @@ dump_cluster() {
   for n in "${dumped[@]}"; do
     [ -z "$n" ] && continue
     local out="$cluster_dir/$n.dump"
-    if docker exec "$container" sh -c "timeout ${BACKUP_PG_DUMP_TIMEOUT_SEC} pg_dump -Fc -Z0 -U ${admin_user} -d '$n'" >"$out" \
+    skip_rows="$(exclude_table_data_flags "$label" "$n")"
+    [ -n "$skip_rows" ] && err "$label: '$n' without the rows of:${skip_rows// --exclude-table-data=/ }"
+    if docker exec "$container" sh -c "timeout ${BACKUP_PG_DUMP_TIMEOUT_SEC} pg_dump -Fc -Z0${skip_rows} -U ${admin_user} -d '$n'" >"$out" \
        && [ -s "$out" ]; then
       err "$label: dumped '$n' ($(stat -c %s "$out") bytes)"
     else
@@ -1010,6 +1050,7 @@ cmd_run() {
 
   preflight_dest_bounds
   preflight_volumes
+  preflight_exclude_table_data
   preflight_static
 
   # The lock is taken BEFORE anything that touches state.json or staging —

@@ -200,3 +200,11 @@ ALEMBIC_OWNER_EMAILS
 # ALMB-53: the session of Alembic's agent account in Chronicle. Blank leaves the estate wiki
 # unread, and every verdict scored without tier 1, behind a healthy container.
 ALEMBIC_CHRONICLE_TOKEN
+
+# --- paquebot and postgres-paquebot (PAQ-18) ---
+# Vault first (ORDER OF OPERATIONS above). An empty password stops the cluster from
+# provisioning, and a blank allowlist or credential key refuses paquebot's boot.
+POSTGRES_PAQUEBOT_PASSWORD
+PAQUEBOT_DB_PASSWORD
+PAQUEBOT_CREDENTIAL_KEY
+PAQUEBOT_OWNER_EMAILS

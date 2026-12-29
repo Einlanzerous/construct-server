@@ -1115,5 +1115,46 @@ assert_eq "catenary_media is configured" \
   "$(. "$REAL_CONF"; printf '%s' "${BACKUP_VOLUMES[*]}")" \
   "construct-server_catenary_media:catenary-media:65534"
 
+head_ "T48: rows are left out of the named database's dump, and of no other"
+scenario_setup
+write_conf_two_clusters
+cat >>"$CONF" <<'CONF'
+BACKUP_EXCLUDE_TABLE_DATA_BETA=("b1:public.mail" "b1:public.tokens")
+CONF
+mock_log_on
+export MOCK_DB_LIST=$'a1\na2\nb1\nb2'
+rc=0; run_backup || rc=$?
+assert_status "run succeeds" 0 "$rc"
+assert_eq "two rowless tables on beta's b1" \
+  "$(mock_count "pg_dump -Fc -Z0 --exclude-table-data=public.mail --exclude-table-data=public.tokens -U postgres -d 'b1'")" "1"
+assert_eq "no other dump carries a flag, alpha's own b1 included" "$(mock_count '--exclude-table-data=')" "1"
+assert_eq "every database was still dumped, in both clusters" "$(mock_count 'pg_dump -Fc')" "8"
+grep -q "beta: 'b1' without the rows of: public.mail public.tokens" "$SCRATCH/log" && ok "log says what was left out" || bad "log says what was left out"
+unset MOCK_DB_LIST
+mock_log_off
+scenario_teardown
+
+head_ "T49: a bad rowless-table entry is refused before any dump"
+scenario_setup
+export MOCK_DB_LIST=$'alpha\nbeta\ngamma'
+for bad_entry in "alpha" "alpha:mail" "alpha:public.*" "alpha:public.mail; id" "alhpa:public.mail"; do
+  write_conf
+  echo "BACKUP_EXCLUDE_TABLE_DATA_SVC=(\"$bad_entry\")" >>"$CONF"
+  rc=0; run_backup || rc=$?
+  assert_status "'$bad_entry': refuses" 1 "$rc"
+  grep -q "BACKUP_EXCLUDE_TABLE_DATA entry" "$SCRATCH/log" && ok "'$bad_entry': log says why" || bad "'$bad_entry': log says why"
+  grep -q "dumped '" "$SCRATCH/log" && bad "'$bad_entry': nothing dumped first" || ok "'$bad_entry': nothing dumped first"
+done
+unset MOCK_DB_LIST
+scenario_teardown
+
+# desk is append-only, so one night with a missing entry puts mail there for good.
+head_ "T50: the tracked backup.conf backs up Paquebot without its mail or sign-ins"
+assert_eq "postgres-paquebot is a cluster" \
+  "$(. "$REAL_CONF"; printf '%s\n' "${BACKUP_CLUSTERS[@]}" | grep -c '^postgres-paquebot:paquebot$')" "1"
+assert_eq "the tables without rows" \
+  "$(. "$REAL_CONF"; printf '%s ' "${BACKUP_EXCLUDE_TABLE_DATA_PAQUEBOT[@]#paquebot:public.}")" \
+  "messages attachments folders calendars events sync_state credentials "
+
 head_ "Summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
