@@ -2877,6 +2877,10 @@ services:
       # SERV-274), and an empty substitution would make arcus submit a graph
       # ComfyUI rejects on every card.
       - COMFY_CHECKPOINT=animagine-xl-4.0.safetensors
+      # The operator's picks from the SERV-526 plan, each 0 to 1; 0 turns that
+      # feature off. Not secrets. arcus before 0.2.0 ignores them.
+      - LOOK_SHARE=0.5
+      - OUTFIT_SHARE=0.5
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
