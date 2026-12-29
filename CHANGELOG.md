@@ -1,5 +1,23 @@
 # Changelog
 
+## [4.48.0](https://github.com/Einlanzerous/construct-server/compare/v4.47.0...v4.48.0) (2026-12-29)
+
+
+### Features
+
+* **alembic:** Chronicle address and agent session for the tier-1 reader (ALMB-53) ([#388](https://github.com/Einlanzerous/construct-server/issues/388)) ([dd651a2](https://github.com/Einlanzerous/construct-server/commit/dd651a286c0f69527489d37b9384d5ac3b1faa5c))
+* **catenary:** pass the FCM service account to Catenary (SERV-525) ([#391](https://github.com/Einlanzerous/construct-server/issues/391)) ([61fd18d](https://github.com/Einlanzerous/construct-server/commit/61fd18d8b6e2e0e2f2a8d7d05e668e0f8720b2c8))
+* **paquebot:** add Paquebot and its own Postgres to the stack (PAQ-18) ([#396](https://github.com/Einlanzerous/construct-server/issues/396)) ([8ea8d65](https://github.com/Einlanzerous/construct-server/commit/8ea8d651aa0388ebe96e32e5ad4da40d4638b000))
+* **purser:** give Purser the two shared Access policies (SERV-511) ([#392](https://github.com/Einlanzerous/construct-server/issues/392)) ([caf3e6f](https://github.com/Einlanzerous/construct-server/commit/caf3e6fb6113cf92c434c7de317f49d710dd4ad8))
+* **runner:** one command that sets up a repo's runner (SERV-530) ([#394](https://github.com/Einlanzerous/construct-server/issues/394)) ([056189d](https://github.com/Einlanzerous/construct-server/commit/056189d5d984e007f2cad279b916e462c54a5f3a))
+* **switchyard:** pass the Drydock watch settings to Switchyard (SERV-494) ([#390](https://github.com/Einlanzerous/construct-server/issues/390)) ([13f78ea](https://github.com/Einlanzerous/construct-server/commit/13f78ea5e81d8dd50bddcde812d8d024e70b987c))
+
+
+### Bug Fixes
+
+* **arcus:** pass LOOK_SHARE and OUTFIT_SHARE (SERV-532) ([#395](https://github.com/Einlanzerous/construct-server/issues/395)) ([d33a793](https://github.com/Einlanzerous/construct-server/commit/d33a793a869086bdca04ca65b71fffd77cfaf69d))
+* **purser:** lock Arcus to owner-only too (SERV-511) ([#393](https://github.com/Einlanzerous/construct-server/issues/393)) ([3f9684b](https://github.com/Einlanzerous/construct-server/commit/3f9684b80bf0351039a18c0cbf7b9a04e578e59f))
+
 ## [4.47.0](https://github.com/Einlanzerous/construct-server/compare/v4.46.0...v4.47.0) (2026-12-26)
 
 
