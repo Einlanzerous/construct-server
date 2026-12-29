@@ -1,7 +1,9 @@
 name: Promote Gate App
 
-# Type-check and tests for tools/promote-gate-app (SERV-413). The tool is run by hand; the
-# tests generate their own keys and call neither GitHub nor Signet.
+# Type-check and tests for tools/promote-gate-app: the App credential tool, run by hand
+# (SERV-413), and the gate and rollback checks promote.yml runs (SERV-197). The tests
+# generate their own keys and call neither GitHub nor Signet. They read promote.yml, so it
+# is in the path filters.
 
 on:
   pull_request:
@@ -9,12 +11,14 @@ on:
       - 'tools/promote-gate-app/**'
       - 'Makefile'
       - '.github/workflows/promote-gate-app.yml'
+      - '.github/workflows/promote.yml'
   push:
     branches: ["main"]
     paths:
       - 'tools/promote-gate-app/**'
       - 'Makefile'
       - '.github/workflows/promote-gate-app.yml'
+      - '.github/workflows/promote.yml'
 
 permissions:
   contents: read

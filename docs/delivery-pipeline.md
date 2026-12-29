@@ -387,7 +387,7 @@ pre-SERV-73 shape: a release deployed itself straight to prod, with no pin, no r
 and no report. It did not appear in `git log -p versions.env` at all.*
 
 *It now promotes and rolls back through the same `promote.yml` as everything else —
-same direction input, same required reason, same `production-promote` gate, same
+same direction input, same required reason, same kind of human gate, same
 `Delivery-Kind` / `Delivery-Reason` trailers. Three things differ, and all three follow
 from signet being a **host binary under systemd** rather than a container:*
 
@@ -469,19 +469,23 @@ will otherwise assume. It is bounded rather than harmless: each of those workflo
 converges the box to `main` rather than changing what `main` is, and `contents` is not
 granted, so the token cannot write the pin it is asking to have written.*
 
-***The gate is the control, not the scope.** `promote.yml` runs under the
-`production-promote` environment, which carries a required reviewer — and the workflow
-asserts that the reviewer exists rather than trusting it, because GitHub creates a
-missing environment unprotected on first use and a skipped gate would look exactly like
-an approved one. So a dispatch is a request for approval. That is the property that
-makes giving a container a PAT acceptable here, and it is the one to re-check before
-widening anything — not the token's permission list.*
+***The gate is the control, not the scope.** Every promote waits on a GitHub Environment,
+and the workflow asserts that the environment is really protected, because GitHub creates a
+missing one unprotected on first use and a skipped gate would look exactly like an approved
+one. What that gate is depends on the service; "The promote gate" below has the table. For
+most services it is a required reviewer, so a dispatch is only a request. **For lyceum and
+switchyard it can be Switchyard itself**, and then the control is Switchyard approving only
+a request a person created, which is only as strong as the custody of the two credentials
+it holds: this token, which asks, and `GITHUB_APP_PRIVATE_KEY`, which answers. Whoever can
+read both (the container, the deployed `.env`, the vault) could move those two services
+with no person acting. Re-check that before widening anything, not the token's permission
+list.*
 
 ***The token cannot approve its own gate, and that was probed rather than assumed.**
 `POST /actions/runs/{id}/pending_deployments` lives in the same `actions` namespace the
 token has write on, so "a dispatch is only a request" depends on that endpoint being out
-of reach. This repo is unusually exposed if it is not: the environment has exactly one
-required reviewer (`Einlanzerous`), `prevent_self_review` is `false`, and a PAT-dispatched
+of reach wherever a reviewer is the gate. This repo is unusually exposed if it is not: each
+reviewed environment has exactly one required reviewer (`Einlanzerous`), `prevent_self_review` is `false`, and a PAT-dispatched
 run's actor is that same account — the very fact that makes `requested_by` necessary. A
 token that could review its own deployment would dispatch a real version and approve it,
 with `PROMOTE_PUSH_TOKEN` supplying the push on the far side of the gate.*
@@ -518,8 +522,8 @@ become reachable once a dispatch can come from an API rather than from a text bo
   fixes it: blank means "run from the Actions tab, trust `github.actor`", and a value
   overrides it while the commit's prose line keeps both facts. It is an **attestation,
   not an authentication** — whoever holds the token can put any string there — which is
-  acceptable only because it authorises nothing; the reviewer does, and GitHub records
-  the approver separately.*
+  acceptable only because it authorises nothing; the environment's gate does, and GitHub
+  records the approver separately.*
 - ***A newline in `reason` silently emptied the whole ledger row.** The three trailers
   share one paragraph, and git parses a trailer block only if the paragraph is
   well-formed; a `reason` containing a newline breaks the parse, so
@@ -551,8 +555,8 @@ anything wrong. When they disagree, "re-pin the current version" means "pin prod
 whatever this working copy remembers", which for a service that has since moved forward is
 a silent **rollback**, filed in the ledger as a promote, carrying a reason that says it
 changed nothing. `verify-tag.sh` would not catch it: the stale version is a real tag.
-Worse, the check's own success message told the `production-promote` reviewer — the only
-control in front of it — that approving was safe.*
+Worse, the check's own success message told the reviewer — the only control in front of
+it — that approving was safe.*
 
 ***So the pin is not read at all.* The dispatched version resolves in no registry, so
 `promote.yml` refuses it at `Verify the target version exists`, a step that runs before
@@ -561,7 +565,7 @@ The property holds structurally rather than holding while a local file happens t
 main — the same trade this repo makes when it rejects a container on two networks in
 favour of a boundary that cannot be misconfigured. The cost is that approving the run
 makes it go red at the tag check, so **cancel it**; that is also what keeps it from
-holding the `version-change` concurrency group in front of the next real promote.*
+holding the `version-change-promote` concurrency group in front of the next real promote.*
 
 ***The runbook**, in order. Steps 2-4 are the SERV-94 shape — this project has no host
 file target, so a new key is `set` plus `target add-key`, never `import`, and `signet
@@ -837,10 +841,48 @@ not declared anywhere will encode the confusion rather than resolve it.
 6. **Host-process dev loops** — containerize the argosy / switchyard dev servers, or
    accept host processes and just make them visible in the matrix?
 
+## The promote gate (SERV-197)
+
+`promote.yml`'s `route` job picks the environment the run waits on:
+
+| Run | Environment | What passes it |
+|---|---|---|
+| Promote of `lyceum` or `switchyard` | `production-promote` | Switchyard's App rule, or a required reviewer |
+| Promote of any other service | `production-reviewed` | a required reviewer |
+| Rollback of any service | `production-rollback` | a required reviewer |
+
+- **The rules live in one place**, `tools/promote-gate-app/src/gate.ts`. After the gate, the
+  workflow checks that the environment is the right one and really has its protection, and
+  stops before writing anything if not.
+- **Only the services Switchyard's gate page can request use the App.** The page needs a dev
+  tier that reports a version, and today only those two have one (SWY-598). Any other
+  service on the App would have no ordinary way to be promoted. When one becomes
+  requestable, add it to `APP_GATED`.
+- **The App's id is written into `gate.ts`.** If the App is recreated, the check refuses
+  App-gated promotes until a PR changes the id.
+- **Turning the App off is a settings change.** On `production-promote`, add a required
+  reviewer and disable the App rule; no code changes. Do this when Switchyard is down and
+  the promote you need is the one that fixes it.
+
+**Rollbacks do not depend on Switchyard**, because it may be what broke. In exchange, a
+rollback must go backwards: `rollback.ts` compares the requested version with the current
+pin and refuses a newer one.
+
+- `1.14` to `1.14.2` is allowed, since naming an exact patch is how a bad patch is undone.
+  The check reads the pin, not the running image, so it cannot tell whether that patch is
+  newer than the one running.
+- A commit sha, on either side, is refused. If the current pin is not a version, run a
+  `promote` naming the version you want; for lyceum and switchyard, turn the App off first.
+- Promotes and rollbacks queue separately, so a promote waiting at its gate does not hold up
+  a rollback. If the two collide, the later push fails and changes nothing. Re-run a failed
+  rollback. **Do not re-run a failed promote of the same service**: it would put back the
+  version you just left.
+
 ## Why `promote.yml` pushes with a PAT (moved from `CLAUDE.md`, SERV-317)
 
-It needs **two** things, and asserts both rather than failing obscurely: that
-environment must have a required reviewer, and `PROMOTE_PUSH_TOKEN` must exist.
+It needs **two** things, and asserts both rather than failing obscurely: the run's
+environment must have its gate (see "The promote gate"), and `PROMOTE_PUSH_TOKEN` must
+exist on that environment.
 **The push to `main` needs a PAT and cannot use `GITHUB_TOKEN`.** `main` is
 protected by the `Protect Main` *ruleset* — not classic branch protection, which is
 why `branches/main/protection` returns 404 and it looks unprotected — and that

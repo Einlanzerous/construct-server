@@ -938,13 +938,17 @@ services:
       #   POST /repos/Einlanzerous/construct-server/actions/workflows/promote.yml/dispatches
       #   {"ref":"main","inputs":{"service":…,"version":…,"kind":…,"reason":…}}
       #
-      # THE DISPATCH IS A REQUEST, NOT AN EXECUTION, and that is the whole reason
-      # handing a container a PAT is acceptable here. promote.yml runs under the
-      # `production-promote` environment, which carries a required reviewer — and it
-      # ASSERTS that gate exists rather than trusting it, because GitHub creates a
-      # missing environment unprotected on first use. So this token cannot move a
-      # version; it can only put a promote in front of a human. That is the property
-      # to re-check before widening anything here, not the token's scope.
+      # THE DISPATCH IS A REQUEST, NOT AN EXECUTION. promote.yml waits on a GitHub
+      # environment, and ASSERTS that its gate exists rather than trusting it, because
+      # GitHub creates a missing environment unprotected on first use. For most services
+      # that gate is a required reviewer, so this token only puts a promote in front of
+      # a human.
+      #
+      # FOR LYCEUM AND SWITCHYARD THE GATE CAN BE THIS CONTAINER (SERV-197): it also holds
+      # GITHUB_APP_PRIVATE_KEY, below, which answers production-promote's rule. For those
+      # two the control is Switchyard approving only a request a person created, and it is
+      # only as strong as the custody of the two credentials together. Re-check that before
+      # widening anything here. docs/delivery-pipeline.md, "The promote gate".
       #
       # Its OWN credential, not a shared one. SERV-78 argued that from SERV-3, SERV-4
       # and LOOP-28 — three separate incidents where one PAT spread across consumers
@@ -964,12 +968,12 @@ services:
       # this token cannot write the pin it is asking to have written.
       #
       # THE ENTRY THAT WOULD BREAK THE CLAIM ABOVE IS APPROVING ITS OWN GATE, and it is
-      # NOT reachable. `POST /actions/runs/{id}/pending_deployments` sits in this same
-      # `actions` namespace, and this repo's production-promote environment is unusually
+      # NOT reachable with this token. `POST /actions/runs/{id}/pending_deployments` sits in
+      # this same `actions` namespace, and this repo's reviewed environments are unusually
       # exposed to it: one required reviewer (Einlanzerous), `prevent_self_review: false`,
       # and a PAT-dispatched run whose actor IS that account. So a token that could review
-      # its own pending deployment would dispatch a real version and approve it, and the
-      # sentence above would be false. Probed with the live credential rather than reasoned
+      # its own pending deployment would dispatch a real version and approve it, for every
+      # service. Probed with the live credential rather than reasoned
       # about, because the answer is not derivable from the permission name:
       #
       #   GET  …/pending_deployments -> 200, "current_user_can_approve": true
