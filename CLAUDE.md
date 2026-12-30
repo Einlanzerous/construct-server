@@ -53,7 +53,7 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   router behind `cf-access-jwt`, owner only (Self-Only Access policy, Purser's lock list), no
   published port. `postgres-paquebot` and the MCP port (4034) must never get a router, tunnel
   or published port; `check-edge-auth.sh` ("owner-only hosts") fails if a host on the lock
-  list gains a wider route. Its backup leaves out the mail copy and the mailbox
+  list gains a wider router or Paquebot a published port. Access policies are `purser access`'s. Its backup leaves out the mail copy and the mailbox
   sign-ins; a new table that holds mail goes in `config/backup/backup.conf`.
 - Host bind mounts for satlink and genzo use `create_host_path: false`; install the host
   side before a deploy that adds or recreates the service.

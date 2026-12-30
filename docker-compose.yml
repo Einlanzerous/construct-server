@@ -3224,7 +3224,8 @@ services:
   # itself, and only the owner's address (PAQUEBOT_OWNER_EMAILS) is admitted. The hostname is
   # on Purser's lock list (PURSER_OWNER_ONLY_HOSTS), and Purser created the application,
   # tunnel route and DNS record as owner-only. No `public` router, no `-direct` host, no
-  # Bypass policy, no `ports:`: check-edge-auth.sh fails if one appears.
+  # `ports:`: check-edge-auth.sh fails if a router or published port widens it. It does
+  # not read Cloudflare; the Access policies are what `purser access` shows.
   #
   # The agents' MCP listener is off: PAQUEBOT_MCP_PORT (4034) and
   # PAQUEBOT_CF_ACCESS_GATEWAY_AUD are both left out, and PAQ-20 adds them together (one

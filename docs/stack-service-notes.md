@@ -18,8 +18,10 @@ and Traefik's `internal` entrypoint, behind the reusable `Self-Only` Access poli
 to open the host to anyone else (`PURSER_OWNER_ONLY_HOSTS`; "Reusable Access policies" in
 `docs/zerogravity-edge.md`). The app verifies the assertion itself (`CF_ACCESS_TEAM_DOMAIN`,
 `CF_ACCESS_AUD`, which replaced `PAQUEBOT_API_CLOSED`: the two cannot be combined) and admits
-only `PAQUEBOT_OWNER_EMAILS`. No `-direct` host, `public` router, Bypass or service-auth
-policy, wider policy or published port; `check-edge-auth.sh` fails if one is added. The MCP listener (4034) is off until PAQ-20 sets `PAQUEBOT_MCP_PORT` and
+only `PAQUEBOT_OWNER_EMAILS`. It has no `-direct` host, `public` router or published port, and
+`check-edge-auth.sh` fails if a router (under any hostname or service name) or a published port
+widens that. It reads routers and compose only: that the Access application has just the
+`Self-Only` policy, with no Bypass or service-auth policy, is what `purser access` shows. The MCP listener (4034) is off until PAQ-20 sets `PAQUEBOT_MCP_PORT` and
 `PAQUEBOT_CF_ACCESS_GATEWAY_AUD` together, and it is for the gateway over `construct_net`
 only: never a router or a published port.
 

@@ -145,6 +145,82 @@ subst $ROUTERS '    paquebot:
       loadBalancer:'
 run "any router sends to postgres-paquebot -> red" 1 "routes to postgres-paquebot"
 
+# By BACKEND, not by hostname text (review of PR 405): none of these routers contains the
+# locked host's name, but each reaches its container.
+add_service() { subst $ROUTERS "    paquebot:
+      loadBalancer:" "$1
+    paquebot:
+      loadBalancer:"; }
+PUBLIC_JWT='      entryPoints:
+        - public
+      middlewares:
+        - cf-access-jwt'
+
+fresh; add_router "    paquebot-direct:
+$PUBLIC_JWT
+      rule: \"Host(\`paquebot-direct.zerogravity.industries\`)\"
+      service: paquebot
+"
+run "a paquebot-direct host on public, same service -> red" 1 \
+  "http router paquebot-direct reaches paquebot, which is behind owner-only host paquebot.zerogravity.industries"
+
+fresh; add_router "    elsewhere:
+$PUBLIC_JWT
+      rule: \"Host(\`unrelated.zerogravity.industries\`)\"
+      service: paquebot
+"
+run "an unrelated hostname reaching paquebot -> red" 1 "http router elsewhere reaches paquebot"
+
+fresh; add_router "    anything:
+$PUBLIC_JWT
+      rule: \"HostRegexp(\`.+\`)\"
+      service: paquebot
+"
+run "a HostRegexp reaching paquebot -> red" 1 "http router anything reaches paquebot"
+
+fresh; add_router "    sneaky:
+$PUBLIC_JWT
+      rule: \"Host(\`unrelated.zerogravity.industries\`)\"
+      service: paquebot-again
+"
+add_service "    paquebot-again:
+      loadBalancer:
+        servers:
+          - url: \"http://paquebot:4033\"
+"
+run "a second service name for the same container -> red" 1 "http router sneaky reaches paquebot"
+
+fresh; add_router "    sneaky:
+$PUBLIC_JWT
+      rule: \"Host(\`unrelated.zerogravity.industries\`)\"
+      service: paquebot-mix
+"
+add_service "    paquebot-mix:
+      weighted:
+        services:
+          - name: paquebot
+            weight: 1
+"
+run "a weighted service wrapping paquebot -> red" 1 "http router sneaky reaches paquebot"
+
+fresh; python3 - "$T/$ROUTERS" <<'PYEND'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace("\ntcp:", "\ntcp:\n  __x__", 1) if "\ntcp:" in s else s + "\ntcp:\n  routers:\n    paq-tcp:\n      entryPoints:\n        - public\n      rule: \"HostSNI(`*`)\"\n      service: paq-tcp\n  services:\n    paq-tcp:\n      loadBalancer:\n        servers:\n          - address: \"paquebot:4033\"\n"
+assert "__x__" not in s, "the real routers.yml already has a tcp block; extend this case"
+open(p, "w").write(s)
+PYEND
+run "a tcp router reaching paquebot -> red" 1 "tcp router paq-tcp reaches paquebot"
+
+fresh; add_router "    alembic-direct:
+$PUBLIC_JWT
+      rule: \"Host(\`alembic-direct.zerogravity.industries\`)\"
+      service: alembic
+"
+run "alembic-direct on public, same service -> red (every locked host, not only paquebot)" 1 \
+  "http router alembic-direct reaches alembic, which is behind owner-only host alembic.zerogravity.industries"
+
 fresh; subst docker-compose.yml ",paquebot.zerogravity.industries
 " "
 "
@@ -159,7 +235,7 @@ fresh; subst $ROUTERS '    paquebot:
         - cf-access-jwt
 ' ''
 run "the paquebot router removed -> red (a locked host with no router proves nothing)" 1 \
-  "paquebot.zerogravity.industries: no router names it"
+  "paquebot.zerogravity.industries: no http router names it"
 
 echo
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS case(s) FAILED"; exit 1; fi
