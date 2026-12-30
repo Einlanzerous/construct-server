@@ -69,6 +69,14 @@ entryPoints:
     # Do not trust any client-supplied X-Forwarded-* on the public edge.
     forwardedHeaders:
       trustedIPs: []
+    # How long one request may take to arrive, body included. The default is 60s, which
+    # cuts off a large photo sent from a phone on a slow uplink: the Catenary app allows
+    # itself about 542s for 16 MiB (SERV-580). It covers every host on this entrypoint, and
+    # the cost is that a deliberately slow client can hold a connection for 10 minutes, not
+    # one. Static config: a merge does NOT apply it, `make force-recreate svc=traefik` does.
+    transport:
+      respondingTimeouts:
+        readTimeout: 600s
 
   # Internal entrypoint — target for cloudflared at http://traefik:9080. Plain HTTP
   # on purpose: the leg from cloudflared to Traefik runs inside a Docker network behind
