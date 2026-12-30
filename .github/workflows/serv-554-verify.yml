@@ -22,7 +22,8 @@ jobs:
     steps:
       - name: Verify, then two controls that must fail
         run: |
-          set -uo pipefail
+          # The runner starts bash with -e; a control is expected to fail.
+          set +e -uo pipefail
           gh --version
 
           echo "::group::expected signer and repo"
