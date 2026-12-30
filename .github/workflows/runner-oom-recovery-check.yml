@@ -1,0 +1,29 @@
+name: Runner OOM recovery check
+
+# SERV-569: scripts/runner-oom-recovery.sh against real systemd and real OOM kills.
+# GitHub-hosted on purpose: it installs system units, on a machine that is thrown away.
+
+on:
+  push:
+    paths:
+      - 'scripts/runner-oom-recovery.sh'
+      - 'scripts/test/test-runner-oom-recovery.sh'
+      - '.github/workflows/runner-oom-recovery-check.yml'
+  pull_request:
+    paths:
+      - 'scripts/runner-oom-recovery.sh'
+      - 'scripts/test/test-runner-oom-recovery.sh'
+      - '.github/workflows/runner-oom-recovery-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: A runner survives a job that runs out of memory
+        run: ./scripts/test/test-runner-oom-recovery.sh

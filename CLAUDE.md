@@ -280,6 +280,7 @@ configures still come up". Per-check notes (when, why, failure modes):
 - `make lint-gate` / `make lint-gate-test` / `make lint-gate-install` / `make
   lint-gate-status`; re-install after pulling a change to `scripts/lint-gate.sh`.
 - `make probe-status` / `make probe-delivery` after touching the prober or its role.
+- `make runner-oom-recovery-test` after touching `scripts/runner-oom-recovery.sh`.
 - `make init-runner-test` after touching `scripts/init_runner.sh` or `scripts/runner-node-path.sh`.
 - `make runner-node-path` (`fix=1`, `restart=1`) after a reboot, runner registration or an
   `fnm default` change.
