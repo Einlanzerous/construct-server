@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-runner-oom-recovery.sh — runner-oom-recovery.sh against real systemd and real OOM kills
 #
-# Makes two stand-in runners named actions.runner.Zztest-*, each capped at 64 MB, and has a
+# Makes three stand-in runners named actions.runner.Zztest-*, each capped at 64 MB, and has a
 # child of theirs run out of memory. On a GitHub-hosted machine they are system units. On any
 # other machine they are the caller's own `systemctl --user` units, so no sudo is needed and
 # no real runner can be touched. Takes about a minute.
@@ -19,19 +19,20 @@ fi
 drop_in="$dir/actions.runner.Zztest-.service.d/10-oom-recovery.conf"
 a=actions.runner.Zztest-one.a.service
 b=actions.runner.Zztest-two.b.service
+c=actions.runner.Zztest-three.c.service
 tmp=$(mktemp -d)
 
 cleanup() {
-  "${sc[@]}" stop "$a" "$b" 2>/dev/null || true
-  "${sc[@]}" reset-failed "$a" "$b" 2>/dev/null || true
-  "${as[@]}" rm -rf "$dir/$a" "$dir/$b" "$(dirname "$drop_in")"
+  "${sc[@]}" stop "$a" "$b" "$c" 2>/dev/null || true
+  "${sc[@]}" reset-failed "$a" "$b" "$c" 2>/dev/null || true
+  "${as[@]}" rm -rf "$dir/$a" "$dir/$b" "$dir/$c" "$(dirname "$drop_in")"
   "${sc[@]}" daemon-reload
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
 pass() { echo "ok   $1"; }
-fail() { echo "FAIL $1" >&2; "${sc[@]}" status "$a" "$b" --no-pager >&2 || true; exit 1; }
+fail() { echo "FAIL $1" >&2; "${sc[@]}" status "$a" "$b" "$c" --no-pager >&2 || true; exit 1; }
 prop() { "${sc[@]}" show -p "$1" --value "$2"; }
 wait_for() { # <seconds> <property> <value> <unit>
   local i
@@ -47,7 +48,7 @@ cat >"$tmp/runner.sh" <<'EOF'
 while :; do
   if [ -e "$1" ]; then
     rm -f "$1"
-    tail /dev/zero
+    bash -c 's=x; while :; do s=$s$s; done'
     echo "$?" >"$1.exit"
   fi
   sleep 0.2
@@ -65,12 +66,14 @@ EOF
 }
 
 make_unit "$a" a
+make_unit "$c" c
 "${sc[@]}" daemon-reload
-"${sc[@]}" start "$a"
+"${sc[@]}" start "$a" "$c"
 
 "$script" >/dev/null && fail "the check passes with nothing installed"
 pass "the check fails before the install"
 
+pid_c=$(prop MainPID "$c") # stays up from before the install to the end
 touch "$tmp/a"
 wait_for 15 ActiveState failed "$a" || fail "without the settings, the runner should stop"
 [ "$(prop Result "$a")" = oom-kill ] || fail "stopped for another reason: $(prop Result "$a")"
@@ -85,13 +88,18 @@ before=$(stat -c '%i %Y' "$drop_in") pid=$(prop MainPID "$a")
 [ "$(stat -c '%i %Y' "$drop_in") $(prop MainPID "$a")" = "$before $pid" ] || fail "a second --fix changed something"
 pass "a second --fix changes nothing and restarts nothing"
 
-rm -f "$tmp/a.exit"
-touch "$tmp/a"
-for _ in $(seq 30); do [ ! -s "$tmp/a.exit" ] || break; sleep 0.5; done
-[ "$(cat "$tmp/a.exit" 2>/dev/null)" = 137 ] || fail "the job process was not killed"
-sleep 2
-[ "$(prop ActiveState "$a") $(prop MainPID "$a")" = "active $pid" ] || fail "the runner did not survive"
+survives() { # <unit> <trigger> <pid it must keep>
+  rm -f "$tmp/$2.exit"
+  touch "$tmp/$2"
+  for _ in $(seq 30); do [ ! -s "$tmp/$2.exit" ] || break; sleep 0.5; done
+  [ "$(cat "$tmp/$2.exit" 2>/dev/null)" = 137 ] || fail "the job process was not killed"
+  sleep 2
+  [ "$(prop ActiveState "$1") $(prop MainPID "$1")" = "active $3" ] || fail "$1 did not survive"
+}
+survives "$a" a "$pid"
 pass "with the settings, the job process dies and the runner stays up"
+survives "$c" c "$pid_c"
+pass "the same for a runner that was already running at the install, with no restart"
 
 make_unit "$b" b
 "${sc[@]}" daemon-reload
