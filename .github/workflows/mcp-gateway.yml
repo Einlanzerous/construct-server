@@ -1,0 +1,49 @@
+name: MCP Gateway
+
+# No estate MCP has a public address of its own; heitan is the one gateway (PRINCIPLES.md §2,
+# SERV-539). The check reads the Traefik and compose files; the tests plant an MCP router in a
+# copy of them and expect it to fail.
+#
+# GitHub-hosted: this repo is public and nothing here needs the host.
+
+on:
+  pull_request:
+    paths:
+      - 'config/traefik/**'
+      - 'config/traefik-dev/**'
+      - 'docker-compose*.yml'
+      - 'tools/mcp-gateway/**'
+      - 'Makefile'
+      - '.github/workflows/mcp-gateway.yml'
+  push:
+    branches: ["main"]
+    paths:
+      - 'config/traefik/**'
+      - 'config/traefik-dev/**'
+      - 'docker-compose*.yml'
+      - 'tools/mcp-gateway/**'
+      - 'Makefile'
+      - '.github/workflows/mcp-gateway.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: No MCP has its own public address
+        run: make mcp-gateway-check
+
+      - name: Type-check, and prove the check can fail
+        if: ${{ !cancelled() }}
+        run: make mcp-gateway-test
