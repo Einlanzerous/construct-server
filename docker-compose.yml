@@ -2407,6 +2407,13 @@ services:
       # key file (catenary/deploy/README.md § Push):
       #   base64 -w0 <key>.json | signet set --project construct-server --name CATENARY_FCM_SERVICE_ACCOUNT
       - CATENARY_FCM_SERVICE_ACCOUNT=${CATENARY_FCM_SERVICE_ACCOUNT}
+      # Lets a signed-in person add another device to their own account (SERV-535 /
+      # CANT-366). This is the origin the invitation link points at, so it is the direct
+      # host: the Android app enrolls there, with no Cloudflare Access in front. A literal,
+      # not a secret. Must be https://host[:port] with no trailing slash, or Catenary
+      # refuses to boot. Removing the line turns the feature off at the next deploy or
+      # `make recreate svc=catenary`; `docker restart` keeps the old value.
+      - CATENARY_ENROLL_ORIGIN=https://catenary-direct.zerogravity.industries
       # Go's soft heap limit, set to about 80% of mem_limit below. Go does not derive it
       # from the cgroup, so without it the GC does not speed up as the ceiling nears and
       # the kernel kills the process instead. SERV-338 Ruling 2.
