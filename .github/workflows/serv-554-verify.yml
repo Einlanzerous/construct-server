@@ -1,0 +1,58 @@
+# TEMPORARY (SERV-554). Never merge: the PR carrying this is closed unmerged.
+# Answers one question from the SERV-541 plan: can a construct-server workflow
+# token verify an attestation made in Einlanzerous/drydock?
+name: serv-554-verify
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/serv-554-verify.yml'
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.head_ref == 'chore/verify-attestation-SERV-554'
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SUBJECT: oci://ghcr.io/einlanzerous/drydock/shell@sha256:cbe878ec731fcaa8658c218bfa0c11f5ae3da26c1b70ef2c2ce3e8f2577a330d
+      SIGNER: Einlanzerous/drydock/.github/workflows/publish-shell.yml
+    steps:
+      - name: Verify, then two controls that must fail
+        run: |
+          set -uo pipefail
+          gh --version
+
+          echo "::group::expected signer and repo"
+          gh attestation verify "$SUBJECT" --repo Einlanzerous/drydock \
+            --signer-workflow "$SIGNER" --source-ref refs/heads/main \
+            --deny-self-hosted-runners
+          status=$?
+          echo "::endgroup::"
+          echo "expected signer and repo: exit $status"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::verification failed"
+            exit 1
+          fi
+
+          echo "::group::control: wrong signer workflow"
+          gh attestation verify "$SUBJECT" --repo Einlanzerous/drydock \
+            --signer-workflow Einlanzerous/drydock/.github/workflows/release-please.yml \
+            --source-ref refs/heads/main --deny-self-hosted-runners
+          signer=$?
+          echo "::endgroup::"
+          echo "control, wrong signer workflow: exit $signer"
+
+          echo "::group::control: wrong repo"
+          gh attestation verify "$SUBJECT" --repo Einlanzerous/purser \
+            --deny-self-hosted-runners
+          repo=$?
+          echo "::endgroup::"
+          echo "control, wrong repo: exit $repo"
+
+          if [ "$signer" -eq 0 ] || [ "$repo" -eq 0 ]; then
+            echo "::error::a control passed, so this check does not discriminate"
+            exit 1
+          fi
