@@ -794,6 +794,21 @@ http:
       middlewares:
         - cf-access-jwt
 
+    # Paquebot (PAQ-30): mail and calendar, one tunneled host, owner only. `internal`
+    # ONLY, no router on `public`, no `-direct` host, no path left open. The app verifies the
+    # assertion again itself on every /api/ request and admits only its owner allowlist
+    # (PAQUEBOT_OWNER_EMAILS). Its AUD-map entry is in cf-access-guard and must equal
+    # CF_ACCESS_AUD on the paquebot service in docker-compose.yml. Only port 4033 is routed:
+    # the MCP listener (4034, PAQ-20) and postgres-paquebot never get a router
+    # (check-edge-auth.sh, "owner-only hosts").
+    paquebot:
+      entryPoints:
+        - internal
+      rule: "Host(`paquebot.zerogravity.industries`)"
+      service: paquebot
+      middlewares:
+        - cf-access-jwt
+
     # THE SECOND EXEMPTION from origin auth (PCAD-5 / IDEA-22), whole-host where
     # the webhook's is exact-Path — so state plainly what that costs: everything
     # placard serves is reachable by anything that can reach the entrypoint.
@@ -1033,6 +1048,13 @@ http:
         # expand compose variables; it must equal ALEMBIC_PORT on the alembic service.
         servers:
           - url: "http://alembic:4031"
+
+    paquebot:
+      loadBalancer:
+        # One Go binary on :4033 (PAQ-18). Literal because the file provider does not
+        # expand compose variables; it must equal PAQUEBOT_PORT on the paquebot service.
+        servers:
+          - url: "http://paquebot:4033"
 
     # Never actually reached — deny-all returns 403 first. Present only because a
     # Traefik router requires a service reference.

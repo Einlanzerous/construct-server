@@ -49,9 +49,11 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
 - **satlink, genzo** are `internal`-only routers with `cf-access-jwt`; the app verifies the
   assertion itself. `trestle-genzo` is private (no router, no port) and genzo's originals
   are not backed up off-box.
-- **Paquebot** has no route yet: no router, hostname or published port, and its API is
-  closed (`PAQUEBOT_API_CLOSED`). `postgres-paquebot` and the MCP port (4034) must never get
-  a router, tunnel or published port. Its backup leaves out the mail copy and the mailbox
+- **Paquebot** has one route (PAQ-30): `paquebot.zerogravity.industries`, an `internal`-only
+  router behind `cf-access-jwt`, owner only (Self-Only Access policy, Purser's lock list), no
+  published port. `postgres-paquebot` and the MCP port (4034) must never get a router, tunnel
+  or published port; `check-edge-auth.sh` ("owner-only hosts") fails if a host on the lock
+  list gains a wider route. Its backup leaves out the mail copy and the mailbox
   sign-ins; a new table that holds mail goes in `config/backup/backup.conf`.
 - Host bind mounts for satlink and genzo use `create_host_path: false`; install the host
   side before a deploy that adds or recreates the service.

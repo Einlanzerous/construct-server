@@ -6,7 +6,7 @@
         lint-gate lint-gate-install lint-gate-status lint-gate-test lint-gate-uninstall \
         comfy-file comfy-bootstrap comfy-build comfy-up comfy-down comfy-recreate comfy-ps comfy-logs comfy-health comfy-gpu comfy-preflight \
         backup-test backup-status \
-        plimsoll-sandbox-check plimsoll-sandbox-test plimsoll-llm-seed plimsoll-llm-seed-test satlink-edge-rollout-test traefik-access-log-rollout-test plimsoll-llm-isolation plimsoll-llm-canary mcp-tools journald-check journald-check-test journald-logging-rollout-test
+        plimsoll-sandbox-check plimsoll-sandbox-test plimsoll-llm-seed plimsoll-llm-seed-test satlink-edge-rollout-test traefik-access-log-rollout-test plimsoll-llm-isolation plimsoll-llm-canary mcp-tools journald-check journald-check-test journald-logging-rollout-test owner-only-check-test
 
 # The live stack is deployed from a fixed path, not from whatever checkout you
 # happen to be standing in (SERV-76). Every target below targets that path
@@ -273,6 +273,10 @@ edge-auth-check:
 # prod, and a check for it that has quietly stopped working looks like a clean edge.
 edge-auth-test:
 	@./scripts/check-edge-auth-test.sh
+
+# PAQ-30: check 13 of check-edge-auth.sh goes red on a wider route for an owner-only host.
+owner-only-check-test:
+	@./scripts/test/test-check-owner-only-hosts.sh
 
 # Report what the stack is actually running: image ref, resolved digest, and the COMMIT
 # each image was built from (SERV-97). Read the revision column, not the digest — the

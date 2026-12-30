@@ -79,6 +79,9 @@
 #      An unauthenticated request through Cloudflare's edge must be redirected to the
 #      guard's own team domain, at the login for THAT host, and the audience in the
 #      redirect (`kid=`) must equal the host's CF_ACCESS_AUD_MAP entry.
+#  13. OWNER-ONLY HOSTS (PAQ-30). Every host on Purser's lock list is on `internal` only, behind
+#      cf-access-jwt, with a bare Host rule; Paquebot also publishes no port, its MCP port (4034)
+#      and postgres-paquebot are never routed. Config only.
 #  12. MIXED HOSTS (COOK-41). A host may be gated on ONE exact path and public
 #      everywhere else: a gated router for `Host(h) && Path(p)` carrying cf-access-jwt
 #      with an explicit `priority`, above a public router (bare Host, strip-cf-access,
@@ -221,7 +224,7 @@ echo
 # holding the deployed environment.
 ROUTERS="$ROUTERS" STATIC="$STATIC" COMPOSE="$COMPOSE" MIDDLEWARE="$MIDDLEWARE" PROBE_OUT="$PROBES" \
 TRAEFIK_SERVICE="$TRAEFIK_SERVICE" EDGE_NET="$EDGE_NET" EXEMPT_JSON="$EXEMPT_JSON" \
-AUD_PENDING_OK="$AUD_PENDING_OK" CONFIG_ONLY="$CONFIG_ONLY" \
+AUD_PENDING_OK="$AUD_PENDING_OK" CONFIG_ONLY="$CONFIG_ONLY" DEV_EDGE="$DEV" \
 python3 <<'PY' || FAIL=1
 import json, os, re, sys, yaml
 
@@ -432,6 +435,97 @@ def service_env(service):
             # specific, wrong cause on a check that gates the prod deploy.
             out[text.strip()] = None
     return out
+
+# 13. OWNER-ONLY HOSTS (PAQ-30). Purser's lock list (PURSER_OWNER_ONLY_HOSTS on the purser
+# service) names the hosts that are the owner's alone. Purser keeps the Cloudflare half of
+# that (Self-Only policy); nothing kept the ORIGIN half, which is what this is: a router or
+# a port added later can open such a host wider while every other check here stays green.
+# For each locked host:
+#   - every router that names it is on `internal` ONLY (never `public`, so no -direct form),
+#     carries cf-access-jwt, is not in EXEMPT, and has a rule that is exactly Host(`h`), so
+#     there is no path left open, no second host and no PathPrefix split (COOK-41);
+#   - it has at least one router, so the check cannot pass on a host that is not routed;
+#   - no tcp or udp router names it;
+#   - its Traefik service points at a container that is in the compose file.
+# Published ports are NOT asserted for the whole list: sextant publishes 4015 on the LAN on
+# purpose and plimsoll and alembic publish on loopback. They are asserted for Paquebot, whose
+# mail is the most private thing here: nothing routes to postgres-paquebot, nothing routes
+# to paquebot on any port but 4033 (4034 is the agents' MCP listener), and neither container
+# publishes a port at all, not even on loopback.
+lock_raw = (service_env("purser").get("PURSER_OWNER_ONLY_HOSTS") or "").strip()
+locked = sorted({h.strip().lower() for h in lock_raw.split(",") if h.strip()})
+compose_services = compose_doc.get("services") or {}
+
+def published_ports(svc):
+    out = []
+    for p_ in (compose_services.get(svc) or {}).get("ports") or []:
+        if isinstance(p_, dict):
+            out.append((str(p_.get("host_ip") or ""), p_))
+        else:
+            parts = str(p_).split(":")
+            ip_ = ":".join(parts[:-2]) if len(parts) >= 3 else ""
+            out.append((ip_.strip("[]"), p_))
+    return out
+
+def backend_urls(router):
+    svc = router_services.get(router.get("service")) or {}
+    return [(srv or {}).get("url", "") for srv in ((svc.get("loadBalancer") or {}).get("servers") or [])]
+
+if os.environ.get("DEV_EDGE") == "1":
+    print("  ok    owner-only hosts: the dev edge has no Purser lock list, nothing to check")
+elif not locked:
+    bad("owner-only hosts: PURSER_OWNER_ONLY_HOSTS is blank or missing on the purser service, so no host is checked as owner only")
+else:
+    oo_bad = []
+    for h in locked:
+        named = {n: r for n, r in routers.items() if h in (r.get("rule") or "").lower()}
+        for proto in ("tcp", "udp"):
+            for n, r in ((_dynamic_doc.get(proto) or {}).get("routers") or {}).items():
+                if h in str((r or {}).get("rule") or "").lower():
+                    oo_bad.append(f"{h}: {proto} router {n} names an owner-only host")
+        if not named:
+            oo_bad.append(f"{h}: no router names it, so nothing proves it is gated")
+        for n, r in sorted(named.items()):
+            eps = r.get("entryPoints") or []
+            if eps != ["internal"]:
+                oo_bad.append(f"{h}: router {n} is on {eps}, an owner-only host is on `internal` only")
+            if middleware not in (r.get("middlewares") or []):
+                oo_bad.append(f"{h}: router {n} has no {middleware}")
+            if n in EXEMPT:
+                oo_bad.append(f"{h}: router {n} is exempt from origin auth")
+            if not re.fullmatch(r"\s*Host\(`" + re.escape(h) + r"`\)\s*", r.get("rule") or "", re.I):
+                oo_bad.append(f"{h}: router {n} rule is not exactly Host(`{h}`), so a path or another host is open")
+            for url in backend_urls(r):
+                m_ = re.match(r"https?://([^:/]+)", url)
+                tgt = m_.group(1) if m_ else ""
+                if tgt not in compose_services:
+                    oo_bad.append(f"{h}: router {n} points at {tgt or url!r}, which is not a compose service")
+    PAQ_HOST = "paquebot.zerogravity.industries"
+    if PAQ_HOST not in locked:
+        oo_bad.append(f"{PAQ_HOST} is not on the purser lock list")
+    for n, r in routers.items():
+        for url in backend_urls(r):
+            m_ = re.match(r"https?://([^:/]+)(?::(\d+))?", url)
+            tgt, port_ = (m_.group(1), m_.group(2)) if m_ else ("", None)
+            if tgt == "postgres-paquebot":
+                oo_bad.append(f"router {n} routes to postgres-paquebot, which never gets a route")
+            if tgt == "paquebot" and port_ != "4033":
+                oo_bad.append(f"router {n} routes to paquebot on port {port_}; only 4033 is routed, never the MCP listener (4034)")
+    for svc in ("paquebot", "postgres-paquebot"):
+        if svc not in compose_services:
+            oo_bad.append(f"{svc} is not in the compose file, so its ports cannot be checked")
+        elif published_ports(svc):
+            oo_bad.append(f"{svc} publishes a port; it never does, not even on loopback")
+    if oo_bad:
+        for line in oo_bad:
+            bad(f"owner-only hosts: {line}")
+        print("        These hosts are the owner's alone. A router on `public`, one without")
+        print("        cf-access-jwt, or a rule wider than the bare host opens one")
+        print("        wider than its Access policy says. Remove the route; if the host really is")
+        print("        to be opened, that is a reviewed change to Purser's lock list first.")
+    else:
+        print(f"  ok    owner-only hosts: {len(locked)} locked host(s) are on `internal` only, behind {middleware}, with a bare Host rule")
+        print("  ok    paquebot: only 4033 is routed, and neither paquebot nor postgres-paquebot publishes a port")
 
 aud_map_raw = env_values("CF_ACCESS_AUD_MAP")
 if len(aud_map_raw) != 1:
