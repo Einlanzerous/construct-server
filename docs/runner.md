@@ -44,6 +44,22 @@ the PATH of whoever ran the command. It does not set up the PR reviewer, webhook
 or memory limits, and a second runner for the same repo is still `~/runners/POOL-README.md`.
 Changing the script: `make init-runner-test`.
 
+**A runner stays up when a job runs out of memory** (SERV-569), once the operator has run
+this on the host:
+
+```bash
+sudo scripts/runner-oom-recovery.sh --fix
+```
+
+By default systemd stops the whole runner when the kernel kills any one process of a job,
+and nothing starts it again, so its repo's CI queues until someone does. The script installs
+one drop-in for every runner: `OOMPolicy=continue` keeps the runner up, and
+`Restart=on-failure` brings it back after 30 seconds if it goes down anyway, up to 5 times in
+10 minutes. It also starts any runner that is down as failed. It never restarts a running
+one, so it is safe while jobs run. A runner added later is covered without running it again.
+`make runner-oom-recovery` checks every runner; `--remove` undoes it. The job still loses the
+killed process and may need a re-run, and no memory is freed: limits are SERV-443.
+
 **Every runner shares one `$HOME`, so a job must never write a fixed path under
 it** (SERV-114). All fourteen runners run as `magos`, which makes `~` and `/tmp`
 one namespace across every repo's CI. `claude-code-action` installed Claude Code

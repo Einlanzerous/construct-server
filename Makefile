@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test runner-oom-recovery runner-oom-recovery-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -201,6 +201,15 @@ runner-node-path:
 # The script itself is run by the operator, with sudo: docs/runner.md.
 init-runner-test:
 	@./scripts/test/test-init-runner.sh
+
+# SERV-569: do the runners survive a job running out of memory? Installing it needs sudo:
+# sudo scripts/runner-oom-recovery.sh --fix (docs/runner.md).
+runner-oom-recovery:
+	@./scripts/runner-oom-recovery.sh
+
+# Real systemd and real OOM kills, on stand-in runners. About a minute.
+runner-oom-recovery-test:
+	@./scripts/test/test-runner-oom-recovery.sh
 
 # The SERV-58 push gate: run this repo's own format/lint checks the way the pre-push hook
 # would. Useful on its own, and the fastest way to see what the gate sees.
