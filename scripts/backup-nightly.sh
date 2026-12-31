@@ -444,6 +444,17 @@ dump_tables() {
   done < <(table_entries BACKUP_TABLE_DUMPS "$label")
 }
 
+# prune_table_dumps — forget entries backup.conf no longer lists: a retired one would sit in
+# backup-status.sh with a growing age, looking like a dump that fails every night.
+prune_table_dumps() {
+  local pair label keep
+  keep="$(for pair in "${BACKUP_CLUSTERS[@]}"; do
+    label="${pair##*:}"
+    table_entries BACKUP_TABLE_DUMPS "$label" | sed "s/^/$label:/"
+  done | jq -R . | jq -sc .)"
+  state_update ".table_dumps = ((.table_dumps // {}) | with_entries(select(.key as \$k | $keep | index(\$k))))"
+}
+
 # record_table_dumps <label> — called once the hub holds this cluster's snapshot: a dump
 # that only ever reached staging is not a backup.
 record_table_dumps() {
@@ -1130,6 +1141,7 @@ cmd_run() {
   # with the script's own state_update against a missing file before fixing
   # this: `jq` exits 2, and the move still lands a 0-byte file.
   state_init_if_missing
+  prune_table_dumps
   preflight_retry_loop || exit 1
   select_clusters
 

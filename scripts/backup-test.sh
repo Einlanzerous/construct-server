@@ -1196,7 +1196,12 @@ rc=0; run_backup || rc=$?
 assert_status "hub failure: run fails" 1 "$rc"
 assert_eq "hub failure: the dump is not recorded as a backup" "$(state_get "$KEEP.last_success_at")" "null"
 run_status | grep -F 'beta:b1:public.keep: never' >/dev/null && ok "backup-status says never" || bad "backup-status says never"
-unset MOCK_HUB_BACKUP_FAIL MOCK_DB_LIST
+unset MOCK_HUB_BACKUP_FAIL
+sed -i '/^BACKUP_TABLE_DUMPS_BETA=/d' "$CONF"
+rc=0; run_backup || rc=$?
+assert_status "entry retired: run succeeds" 0 "$rc"
+assert_eq "entry retired: no longer listed" "$(state_get '.table_dumps | length')" "0"
+unset MOCK_DB_LIST
 mock_log_off
 scenario_teardown
 
