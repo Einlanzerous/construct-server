@@ -36,40 +36,26 @@ run-name: >-
 # worse than no verdict at all.
 #
 # WHY A SCHEDULE AND NOT ONLY A DISPATCH.
-# The design of record says `repository_dispatch` → deploy that sha. The service repos do
-# dispatch — but from `release.yml`, gated on release-please cutting a version, so
-# `image-updated` fires on a RELEASE and not on a merge. Dev tracks `latest`, which
-# `publish.yml` pushes on every push to main and announces to nobody. Listening only for
-# dispatches would leave dev moving on releases: the exact staleness this ticket exists to
-# remove, with a workflow file that looks like it fixed it.
+# A dispatch makes a merge prompt. The schedule is what makes it certain: it catches a
+# dispatch that was lost, and it is the ONLY thing that moves argosy, which has no
+# credential to send one with (no RELEASE_BOT_* secret and no create-github-app-token
+# step; adding one is a privilege decision, not a missing line of YAML).
 #
-# So the schedule is the mechanism that makes the acceptance criterion true today, and the
-# dispatch is the mechanism that makes it prompt. Adding a per-merge `deploy-dev` dispatch
-# to each service repo's `publish.yml` is the follow-up (SERV-108).
+# WHAT EACH REPO PUBLISHES, AND WHAT DEV TRACKS (SERV-586, 2026-12-31):
 #
-# THE CRON CANNOT GO AWAY, and the sentence that used to sit here saying it could was
-# wrong about two of the four repos. A dispatch only helps if a merge produced an image
-# dev can move to, and `dev-versions.env` pins `latest` for all four. Measured 2026-08-28:
+#   repo        dev tracks  which is              moved by
+#   argosy      latest      main's tip            the schedule alone
+#   purser      latest      main's tip            its dispatch on merge
+#   paquebot    dev         main's tip            its dispatch on merge
+#   satlink     dev         main's tip            its dispatch on merge
+#   lyceum      latest      the last RELEASE      the schedule, after a release
+#   switchyard  latest      the last RELEASE      its dispatch on release
 #
-#   argosy    :latest is main's tip           would move dev, but argosy has no
-#                                             credential to send a dispatch with — no
-#                                             RELEASE_BOT_* secret and no
-#                                             create-github-app-token step. A privilege
-#                                             decision, not a missing line of YAML.
-#   purser    :latest is main's tip ONLY once purser#52 merges. Until then it is
-#                                             whatever won the latest=auto race, which on
-#                                             2026-08-28 was the unstamped main build of
-#                                             the v0.16.0 release commit.
-#   lyceum    :latest is the last RELEASE     a dispatch moves nothing (LYCM-121)
-#   switchyard  no image is built on merge at all — release.yml is gated on
-#               `release_created`, so there is nothing for :latest to point at
-#
-# For lyceum and switchyard the cron is not a backstop behind a dispatch; it is the only
-# thing that moves them, and what it moves them to is the last release. Dev therefore
-# tracks RELEASES for those two and main for the other two, which is a split nobody
-# chose — LYCM-121 and SERV-108 each decided it locally, in different directions, for
-# good local reasons. Resolving it is an open decision on SERV-108; until it is resolved,
-# do not read a green deploy-dev run as "dev is running what just merged".
+# Lyceum and switchyard stay on releases on purpose. Switchyard's gate page takes the
+# version to promote from what dev is OBSERVED running and refuses one that is not X.Y.Z,
+# and a main build reports `dev`. SERV-588 is the change that points both at main; it waits
+# for SERV-442 and SWY-598. Until then a green run here does not mean "dev is running what
+# just merged" for those two.
 #
 # WHAT THIS DOES NOT DO: touch prod. Different root, different compose file, different
 # project, different network, different secret. The last step asserts that rather than
@@ -78,15 +64,23 @@ run-name: >-
 on:
   workflow_dispatch:
   repository_dispatch:
-    # `deploy-dev` is the type a service repo should send on every merge to main.
-    # `image-updated` is what they send today, on release — accepted so a release still
-    # reaches dev promptly rather than waiting for the next scheduled run.
+    # `deploy-dev` is what a service repo sends on every merge to main. `image-updated` is
+    # what switchyard sends on a release, accepted so that a release reaches dev promptly
+    # rather than waiting for the next scheduled run.
     types: [deploy-dev, image-updated]
   schedule:
-    # Hourly. Dev exists to run what just merged, so a lag measured in hours is the most
-    # this can be while still being honest about it. A run with nothing new to pull is a
-    # ~1 minute no-op that doubles as a "dev is still healthy" check.
-    - cron: '0 * * * *'
+    # Every 15 minutes, so argosy waits minutes for a merge and not up to an hour.
+    #
+    # Why not more often: this repo has ONE self-hosted runner, and prod deploys, promotes
+    # and rollbacks wait for it. Over the 60 scheduled runs to 2026-12-31 a tick held it for
+    # 64 s (median; p90 76 s, longest 256 s). So the schedule keeps the runner busy:
+    #     hourly 2 % of the time | every 15 min 7 % | every 10 min 11 % | every 5 min 21 %
+    # At 15 minutes about 1 prod deploy in 14 finds a tick running, and then waits a minute
+    # at most as a rule. A tick with nothing new recreates nothing.
+    #
+    # Off the hour on purpose: GitHub starts top-of-the-hour schedules late (2 to 8 minutes
+    # in those runs) and drops some under load.
+    - cron: '7,22,37,52 * * * *'
   push:
     branches: ["main"]
     paths:
@@ -102,7 +96,7 @@ on:
       - 'services/cf-access-guard/**'
       # …and the shared verifier the guard is built from (SERV-131). Same argument
       # as the line above: a module-only merge changes both edges' binaries, and
-      # without this dev would only pick it up on the next hourly cron.
+      # without this dev would only pick it up on the next scheduled run.
       - 'pkg/cfaccess/**'
       - '.github/workflows/deploy-dev.yml'
 
@@ -300,7 +294,7 @@ jobs:
 
       - name: Verify every dev tag variable is accounted for
         # Prod's guard asserts no first-party image resolved to `:latest`. Dev cannot borrow
-        # it — `latest` is dev's intended state, so the same assertion passes unconditionally
+        # it — a floating tag is dev's intended state, so the same assertion passes unconditionally
         # here and would be a check that cannot fail. (Nor can a bare trailing `:` occur:
         # `${VAR:-latest}` substitutes the default when the variable is empty as well as
         # when it is unset, so the obvious "did a pin come out blank" test is also
@@ -322,7 +316,7 @@ jobs:
           if [ -n "$unpinned" ]; then
             echo "Error: docker-compose.dev.yml reads these variables, dev-versions.env does not set them:"
             printf '%s\n' "$unpinned" | sed 's/^/  - /'
-            echo "Each falls through to :-latest with nothing tracked in git holding it there."
+            echo "Each falls through to its compose default with nothing tracked in git holding it there."
             rc=1
           fi
           if [ -n "$dead" ]; then
@@ -356,13 +350,13 @@ jobs:
 
       - name: Snapshot what dev is running, before the pull (SERV-117)
         # Half of the answer to "did this run actually deploy anything?". This
-        # workflow runs HOURLY, and a tick that pulls nothing has deployed nothing —
+        # workflow runs on a SCHEDULE, and a tick that pulls nothing has deployed nothing —
         # but the delivery ledger deliberately does NOT deduplicate reports the way
         # it deduplicates observations, because a deploy that really happened twice
-        # is two events. So a reporter that fired every tick would append a row an
-        # hour, for ever, and bury the handful of rows that are real deploys.
+        # is two events. So a reporter that fired every tick would append a row a
+        # tick, for ever, and bury the handful of rows that are real deploys.
         #
-        # Compared on the image DIGEST rather than the tag: dev floats on `latest`,
+        # Compared on the image DIGEST rather than the tag: dev's tags float,
         # so the tag is the same string on both sides of a pull that moved the whole
         # tier. That is the same trap the pull step above documents.
         #
@@ -384,20 +378,21 @@ jobs:
         # `|| rm -f`, not `|| true`: the redirection creates the file before the
         # script runs, so a failure would leave a ZERO-BYTE baseline — which means
         # the opposite thing, a cold root where everything is new, and would report
-        # every tracked service on a run that recreated nothing. On an HOURLY cron
-        # that is a row an hour. Absence has to mean absence.
+        # every tracked service on a run that recreated nothing. On a schedule
+        # that is a row a tick. Absence has to mean absence.
         run: ./scripts/delivery-facts.sh > "/tmp/dev-delivery-before-${{ github.run_id }}.txt" || rm -f "/tmp/dev-delivery-before-${{ github.run_id }}.txt"
 
       - name: Pull the images dev tracks
-        # This is what actually moves dev forward, and it is not optional. Dev floats on
-        # `latest`, so the image STRING in the compose file never changes — compose compares
+        # This is what actually moves dev forward, and it is not optional. Dev tracks floating
+        # tags, so the image STRING in the compose file never changes — compose compares
         # that string, sees no drift, and `up -d` alone is a no-op no matter how many times
         # main has moved. A floating tag is not a floating container.
         #
-        # No GHCR login step: all four first-party dev images are public packages (verified
-        # with an anonymous `docker manifest inspect`), so dev needs no registry credential
-        # and DEV_ENV_FILE stays free of a GitHub PAT. If one is ever made private this
-        # fails with an auth error rather than silently — which is the right way round.
+        # No GHCR login step, and DEV_ENV_FILE stays free of a GitHub PAT. But
+        # paquebot and satlink are PRIVATE packages, so their pull relies on the login deploy.yml leaves in
+        # the runner user's Docker config on this host. If that login is gone or expired
+        # this step fails with an auth error, before anything is recreated: re-run
+        # deploy.yml from the Actions tab, which logs in again. The other images are public.
         run: make dev-pull
 
       - name: Deploy the dev stack
@@ -488,7 +483,7 @@ jobs:
 
       # ── Report the dev deploy to the Switchyard ledger (SERV-117) ───────────────
       #
-      # This is the case PULL CAN NEVER COVER. Dev floats on `latest`, so a container
+      # This is the case PULL CAN NEVER COVER. Dev tracks floating tags, so a container
       # inspect yields a digest and no version, and the epic wrote off the entire dev
       # column as version-unknown for that reason. It is not: the image carries
       # `org.opencontainers.image.version` from the release that built it, so a
@@ -496,8 +491,8 @@ jobs:
       # tier — dev switchyard is 4.14.0 while prod is 4.13.1, which is precisely the
       # drift this epic exists to make visible.
       #
-      # Only what actually moved. See the before-snapshot above for why an hourly
-      # cron must not report on every tick.
+      # Only what actually moved. See the before-snapshot above for why the
+      # schedule must not report on every tick.
       - name: Resolve what this run actually deployed
         id: reportable
         if: always()
@@ -512,6 +507,12 @@ jobs:
           # axis, so dev's `switchyard-dev` container is prod's `switchyard` service
           # seen in a second environment. The suffix is a compose-project artefact.
           LEDGER_NAME_STRIP_SUFFIX: -dev
+          # Services Switchyard tracks and the dev prober does NOT watch yet (SERV-586).
+          # delivery-reportable.sh would report them, because the inventory knows them from
+          # prod, and a report nothing observes is a red "claimed, not confirmed" row for
+          # ever. SERV-587 gives the prober the targets and empties this list; the prober
+          # must be applied on the host FIRST.
+          UNPROBED_IN_DEV: paquebot satlink
           DISPATCH_IMAGE: ${{ github.event.client_payload.image }}
           DISPATCH_VERSION: ${{ github.event.client_payload.version }}
         run: |
@@ -538,7 +539,7 @@ jobs:
 
           # A SCHEDULED tick does not report a successful move (SERV-121).
           #
-          # This workflow runs hourly, and its report would contribute a run URL
+          # This workflow runs on a schedule, and its report would contribute a run URL
           # pointing at a cron job — near-zero provenance. What it actually did was
           # STEAL the enrichment: on the 4.15.0 release the 05:25 tick pulled the
           # backend four minutes before the dispatch carrying commit_count,
@@ -558,18 +559,26 @@ jobs:
             exit 0
           fi
 
+          # delivery-reportable.sh minus UNPROBED_IN_DEV. Every call below goes through it.
+          reportable() {
+            ./scripts/delivery-reportable.sh "$@" | awk -F= -v skip="$UNPROBED_IN_DEV" '
+              BEGIN { n = split(skip, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1 }
+              $1 in s { print "skip: " $1 " is not probed in dev yet (SERV-587)" > "/dev/stderr"; next }
+              { print }'
+          }
+
           # `--since` keeps only what this run recreated — a change in the image
           # digest or the container id — and then only what the ledger tracks. An
-          # hourly tick that pulled nothing produces no lines and writes no row.
+          # scheduled tick that pulled nothing produces no lines and writes no row.
           #
           # On FAILURE the filter is dropped: a broken dev tier is not a no-op, and
           # the run may have died before anything was recreated, so "what moved" is
           # exactly the question that has no answer then.
           if [ "$status" = "failed" ]; then
             echo "Dev deploy failed — reporting every tracked service, not just what moved."
-            noise="$(./scripts/delivery-reportable.sh 2>&1 >/tmp/dev-reportable.txt || true)"
+            noise="$(reportable 2>&1 >/tmp/dev-reportable.txt || true)"
           else
-            noise="$(./scripts/delivery-reportable.sh --since "/tmp/dev-delivery-before-${{ github.run_id }}.txt" 2>&1 >/tmp/dev-reportable.txt || true)"
+            noise="$(reportable --since "/tmp/dev-delivery-before-${{ github.run_id }}.txt" 2>&1 >/tmp/dev-reportable.txt || true)"
           fi
           printf '%s\n' "$noise"
           lines="$(cat /tmp/dev-reportable.txt 2>/dev/null || true)"
@@ -588,7 +597,7 @@ jobs:
           if [ -n "${DISPATCH_IMAGE:-}" ] && [ -n "${DISPATCH_VERSION:-}" ]; then
             match="$(printf '%s\n' "$lines" | grep -x -- "${DISPATCH_IMAGE}=${DISPATCH_VERSION}" || true)"
             if [ -z "$match" ]; then
-              match="$(./scripts/delivery-reportable.sh 2>/dev/null \
+              match="$(reportable 2>/dev/null \
                 | grep -x -- "${DISPATCH_IMAGE}=${DISPATCH_VERSION}" || true)"
               [ -n "$match" ] && echo "Dispatched version is already live — reporting it with its provenance anyway."
             fi
@@ -642,7 +651,7 @@ jobs:
           RD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # ONLY on a manual dispatch, and the condition is the whole point (SERV-130).
           # Prod reports an actor because a promote has one; dev's deploys are almost
-          # all machine-initiated — the hourly cron and `repository_dispatch` from the
+          # all machine-initiated — the schedule and `repository_dispatch` from the
           # service repos — and on a `schedule` run `github.actor` is whoever last
           # edited the workflow file. Filing that name against a deploy they did not
           # make is worse than filing none, so absence stays absence and the ledger

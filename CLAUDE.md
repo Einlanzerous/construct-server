@@ -14,9 +14,10 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 
 - `docker-compose.yml` — the whole stack, one file.
 - `docker-compose.dev.yml` — the `construct-server-dev` project: an isolated copy of
-  switchyard/argosy/lyceum/purser with its own Postgres, network and edge. See
-  `docs/dev-environment.md`; drive it with `make dev-*`. `dev-versions.env` holds
-  `latest` for every service on purpose.
+  switchyard/argosy/lyceum/purser/paquebot/satlink with its own Postgres, network and edge.
+  See `docs/dev-environment.md`; drive it with `make dev-*`. `dev-versions.env` holds a
+  floating tag (`latest` or `dev`) for every service on purpose. Paquebot's dev copy must
+  never hold real mail: no credential key and no Microsoft app ID.
 - `docker-compose.comfyui.yml` + `services/comfyui/` — a third, separate compose project
   (`make comfy-*`), not deployed by CI. Rules in `services/comfyui/CLAUDE.md`.
 - `config/` — Traefik, CrowdSec, Copyparty config. `config/traefik-dev/` is the dev

@@ -59,13 +59,13 @@ not the digest, before concluding anything about what code is deployed.** A
 digest comparison alone will invent version drift that does not exist, which
 matters for the delivery ledger and for rollback, where "is this the same code"
 is the whole question.
-**Dev pins separately, to `latest`, and that is not an oversight** (SERV-97).
+**Dev pins separately, to floating tags, and that is not an oversight** (SERV-97).
 `dev-versions.env` is a second file with a `DEV_` prefix on every variable, every value
-`latest`. Dev's job is to run what just merged; sharing prod's variable names would mean
+`latest` or `dev`. Dev's job is to run what just merged; sharing prod's variable names would mean
 a misplaced prod `.env` silently pins dev to prod's versions, where distinct names make
 that inert. Note that **a floating tag is not a floating container**: the image string
 never changes, so compose sees no drift and `up -d` alone moves nothing however far main
-has gone. Dev advances only on a `pull`, which is what `deploy-dev.yml` does hourly.
+has gone. Dev advances only on a `pull`, which is what `deploy-dev.yml` does on every dispatch and every 15 minutes.
 **Signet pins in `versions-host.env`, and the separate file is forced rather than
 chosen** (SERV-130). It is the one first-party service that is a host binary under
 systemd, so it has no image, no registry tag and no compose service.

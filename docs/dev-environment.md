@@ -14,6 +14,8 @@ of `docs/delivery-pipeline.md` assumes exists.
 | Argosy | `argosy-dev` | 18096 | Actively dev-tested |
 | Lyceum | `lyceum-dev` | 14005 | Completes the Purser triangle |
 | Purser | `purser-dev` | 14006 | Calls all three — the contract under test |
+| Paquebot | `paquebot-dev` + `postgres-paquebot-dev` | 14033 | Runs what just merged (SERV-586) |
+| Satlink | `satlink-dev` + `postgres-satlink-dev` | 14018 | Runs what just merged (SERV-590) |
 | Traefik | `traefik-dev` | — | Dev's own edge (SERV-93), `edge` profile |
 | Access guard | `cf-access-guard-dev` | — | Origin-side Access JWT validation, `edge` profile |
 | Tunnel | `cloudflared-dev` | — | Dev's own Cloudflare tunnel, `edge` profile |
@@ -23,12 +25,46 @@ else: Purser → Switchyard `/v1`, Purser → Lyceum `/admin`, Purser → Argosy
 provisioning. That is the coupling SERV-81's contract tests target, and it cannot
 be tested with only half the triangle present.
 
+### Paquebot: what dev can and cannot show
+
+**Dev shows that a build starts, runs its migrations and answers `/healthz`. It does not
+show the mail screens.** Paquebot has no Cloudflare Access application in dev.
+
+- **It must never hold real mail.** It has no `PAQUEBOT_CREDENTIAL_KEY` and no Microsoft app
+  ID, which turns all syncing off, and its database starts empty.
+- **`PAQUEBOT_API_CLOSED=1` refuses every `/api/` call**, so the page loads with nothing in it.
+- **It has its own Postgres**, `postgres-paquebot-dev`, with no password, on an `internal`
+  network that holds only the two of them and publishes no port. A role in `postgres-dev`
+  would need a vault entry and a change under `db/`, which also deploys prod.
+- **Its dev deploys are not in the delivery ledger yet.** The dev prober does not watch it,
+  and a report nothing confirms stays red for ever, so `deploy-dev.yml` leaves it out
+  (`UNPROBED_IN_DEV`). SERV-587 adds it.
+
+To make the screens usable, add an Access application and a dev hostname (the four steps
+under "The dev edge").
+
+### Satlink: what dev can and cannot show
+
+The same limit: health and migrations, not the dashboard. It has no Access application in
+dev, so everything but `/healthz` answers 403.
+
+- **It reads nothing from prod.** It gets a database, a team domain and an audience, and no
+  estate URL, token, log or host mount. Its collectors report `unavailable`, apart from the
+  few that read the host's own memory, load, disk, GPU and temperatures. Its reachability
+  checks name prod containers it cannot resolve, so they always read as down.
+- **Its audience is a placeholder**, `dev-only-no-access-application`, which no token can
+  match. `check-edge-auth.sh` allows that exact value, in dev, on a service no router
+  reaches. Never put prod's audience there: a prod token would then open dev.
+- **It has its own Postgres**, in the same shape as Paquebot's, and stays out of the ledger
+  for the same reason.
+
 ## Isolation — what makes dev unable to touch prod
 
 Five properties, each asserted by `make dev-verify-isolation` rather than assumed:
 
-1. **Dev is on its own networks.** Dev containers attach to `construct_dev_net` and
-   `construct_dev_edge_net` only — never `construct_net`, never `construct_edge_net`.
+1. **Dev is on its own networks.** Dev containers attach to `construct_dev_net`,
+   `construct_dev_edge_net` and the two private database networks only — never
+   `construct_net`, never `construct_edge_net`.
 2. **Dev has its own Postgres.** Not extra databases in the shared server. A dev
    migration cannot run against a prod database because there is no route and no
    credential. Prod cannot reach `postgres-dev` either.
@@ -40,6 +76,8 @@ Five properties, each asserted by `make dev-verify-isolation` rather than assume
    is attached to it, because the regression worth catching is a **prod**
    container reaching into dev. A dev-side check cannot see that: the offending
    container is not in the dev project, so it falls outside the filter.
+   *Not covered yet:* the private database networks of Paquebot and Satlink. Nothing
+   asserts that only the service is attached to its own (SERV-594).
 5. **Prod's edge does not answer from the dev network.** Properties 1 and 4 are
    about *attachment*; this one runs the original exploit — a spoofed `Host` at
    prod's internal entrypoint — from a throwaway container on `construct_dev_net`
@@ -146,7 +184,7 @@ reasons, and both have already bitten the prod project:
    run. A Signet file target there means two writers on one file, and drift becomes a
    race rather than a state — which is why `file:/opt/construct-server/.env` read
    `changed` on the prod project for the week and a half before SERV-94 detached it.
-2. **It carries the tag pins.** The deployed `.env` is `creds/dev.env` *plus* the four
+2. **It carries the tag pins.** The deployed `.env` is `creds/dev.env` *plus* the
    `DEV_*_TAG` values `render-env.sh` appends from tracked `dev-versions.env`. Those
    belong to git (SERV-96), and importing them makes the vault a second apparent source
    for a value it does not own. The prod project held all ten `*_TAG` values until
@@ -182,37 +220,38 @@ the dev `.env`, pulls, and runs the same `make dev-*` targets a human would:
 
 | Trigger | When |
 |---|---|
-| `schedule` | hourly — the backstop that makes "dev tracks HEAD" true |
-| `repository_dispatch: deploy-dev` | what a service repo should send on every merge (**SERV-108**) |
-| `repository_dispatch: image-updated` | what **switchyard alone** sends today, on release |
+| `schedule` | every 15 minutes: the backstop, and the only thing that moves argosy |
+| `repository_dispatch: deploy-dev` | what a service repo sends on every merge (**SERV-108**) |
+| `repository_dispatch: image-updated` | what switchyard sends on a release |
 | `push` to `main` | touching `docker-compose.dev.yml`, `dev-versions.env`, `db/`, `scripts/` |
 | `workflow_dispatch` | by hand |
 
-**Why a schedule, given the design says dispatch.** Switchyard dispatches — but from
-`release.yml`, gated on release-please cutting a version, so `image-updated` fires on a
-*release*; argosy, lyceum and purser dispatch nothing. A dispatch-only workflow would have
-left dev moving on releases while looking like it had fixed the staleness. SERV-108 adds
-the per-merge dispatch where one helps.
+**What each service tracks, and what moves it** (SERV-586, 2026-12-31):
 
-**The cron is not going away, and only two of the four repos can be made prompt.** A
-dispatch only helps if a merge produced an image dev can move to, and `dev-versions.env`
-pins `latest` for all four. `argosy` publishes `:latest` from main's tip, and `purser`
-does too once purser#52 merges — until then purser's is whatever won the `latest=auto`
-race, which on 2026-08-28 was the unstamped main build of the `v0.16.0` release commit.
-So a dispatch moves those two — though **argosy cannot currently send one**: it has no
-`RELEASE_BOT_*` secret and no `create-github-app-token` step anywhere in its workflows,
-because its release-please runs under `GITHUB_TOKEN` and calls `publish.yml` by
-`workflow_call` (the SERV-125 fix). Giving it one is a privilege decision, not a missing
-line of YAML.
+| Service | Dev tracks | Which is | Moved by |
+|---|---|---|---|
+| argosy | `latest` | main's tip | the schedule alone |
+| purser | `latest` | main's tip | its dispatch on merge |
+| paquebot | `dev` | main's tip | its dispatch on merge |
+| satlink | `dev` | main's tip | its dispatch on merge |
+| lyceum | `latest` | the last **release** | the schedule, after a release |
+| switchyard | `latest` | the last **release** | its dispatch on release |
 
-**`lyceum` publishes `:latest` only from a release** (LYCM-121, and
-deliberate — a main build has no semver, so its label could never match the ledger's
-strict equality), and **`switchyard` builds no image on a merge at all** — its
-`build-and-push` job is gated on `release_created`. For those two the cron is the only
-thing that moves them, and what it moves them to is the last release. So **dev tracks
-releases for lyceum and switchyard, and main for argosy and purser.** Nobody chose that
-split; it is an open decision on SERV-108. Until it is resolved, do not read a green
-`deploy-dev` run as "dev is running what just merged".
+**Why a schedule as well as dispatches.** It catches a lost dispatch, and it is the only
+thing that moves argosy, which has no credential to send one with (no `RELEASE_BOT_*`
+secret). Giving it one is a privilege decision, not a missing line of YAML.
+
+**Why 15 minutes.** This repo has one self-hosted runner, and prod deploys, promotes and
+rollbacks wait for it. Over the 60 scheduled runs to 2026-12-31 a tick held the runner for
+64 seconds (median; the longest was 256). Hourly, that is 2% of the runner's time; every 15
+minutes, 7%; every 5 minutes, 21%. At 15 minutes about one prod deploy in 14 meets a tick
+and waits up to about a minute.
+
+**Lyceum and switchyard track releases on purpose.** Switchyard's gate page takes the
+version to promote from what dev is observed running, and refuses one that is not `X.Y.Z`; a
+main build reports `dev`. SERV-588 points both at main, after SERV-442 has proved the
+one-press promote and SWY-598 has settled where the version comes from. Until then, do not
+read a green `deploy-dev` run as "dev is running what just merged" for those two.
 
 **What actually moves dev.** A floating tag is not a floating container. The image string
 in the compose file never changes, so compose sees no drift and `up -d` alone is a no-op
@@ -226,26 +265,29 @@ dev origin refuses a request with no valid Access assertion — skipped when the
 deployed), and `make dev-versions` into the run summary, so *what dev is running* is
 answerable from the run instead of by shelling in.
 
-Dev needs no registry credential: all four first-party dev images are public GHCR packages,
-verified with an anonymous `docker manifest inspect`. That is what keeps `DEV_ENV_FILE`
-free of a GitHub PAT. If one is ever made private the pull fails with an auth error, which
-is the right way round.
+`DEV_ENV_FILE` holds no GitHub PAT. The switchyard, argosy, lyceum and purser images are
+public. **Paquebot's and Satlink's are private**, and their pull uses the login that prod's
+`deploy.yml` leaves in the runner user's Docker config on this host. If that login is
+missing or expired, the pull step fails with an auth error before anything is recreated;
+re-running `deploy.yml` logs in again.
 
 ## Versions — `dev-versions.env`
 
-Dev's own pin file, and every value in it is `latest` on purpose. It is **not** shared with
+Dev's own pin file, and every value in it is a floating tag on purpose. It is **not** shared with
 prod's `versions.env`, and every variable carries a `DEV_` prefix:
 
 ```
 DEV_ARGOSY_TAG=latest
 DEV_LYCEUM_TAG=latest
+DEV_PAQUEBOT_TAG=dev
 DEV_PURSER_TAG=latest
+DEV_SATLINK_TAG=dev
 DEV_SWITCHYARD_TAG=latest
 ```
 
 Sharing prod's variable names would work right up until prod's `.env` ended up at the dev
 root, at which point dev would silently run prod's pinned versions and look fine doing it.
-Distinct names make that inert — with no `DEV_*_TAG` set, the `:-latest` fallback applies
+Distinct names make that inert — with no `DEV_*_TAG` set, the compose fallback applies
 and dev floats, which is dev's intended state anyway. (Copying the prod `.env` into dev
 remains forbidden for much larger reasons; this is a second line, not the first.)
 
