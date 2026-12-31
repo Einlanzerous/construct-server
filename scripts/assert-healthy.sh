@@ -19,10 +19,12 @@
 # interlock-worker stayed invisibly dead for an hour.
 #
 # Usage:
-#   ./scripts/assert-healthy.sh [--timeout SECONDS] [--warn-only] [service ...]
+#   ./scripts/assert-healthy.sh [--timeout SECONDS] [--warn-only] [--failed-out FILE] [service ...]
 #     no services  — check every running container in the project
 #     --timeout    — how long to wait for `starting` containers to settle (default 300)
 #     --warn-only  — report exactly as normal but always exit 0
+#     --failed-out — write the compose service name of each unhealthy or not-running
+#                    container to FILE (absolute path), one per line, sorted, unique (SERV-566)
 #
 #   DEPLOY_ROOT / COMPOSE_FILE / COMPOSE_PROJECT select which project to assert on, so the
 #   dev project gets the same gate as prod (SERV-97):
@@ -32,8 +34,16 @@
 #
 # Exit codes:
 #   0  nothing unhealthy (or --warn-only)
-#   1  at least one container is unhealthy
+#   1  at least one container is unhealthy, not running, or could not be inspected
 #   2  usage / missing dependency / no deploy root
+#
+# --failed-out FILE, the contract the deploy workflows read:
+#   FILE with names  those services are broken
+#   FILE empty       a verdict was reached and nothing is broken
+#   no FILE          could not tell: exit 2, a crash, a container that could not be
+#                    inspected, a service name that could not be read, or a failed write
+#   Any existing FILE is removed first, before the other arguments are validated, so a
+#   stale one never passes for this run's answer.
 
 set -euo pipefail
 
@@ -52,8 +62,36 @@ COMPOSE_PROJECT="${COMPOSE_PROJECT:-}"
 TIMEOUT=300
 WARN_ONLY=0
 services=()
+FAILED_OUT=""
+FAILED_OUT_OK=1   # 0 once a stale file could not be removed: no write is attempted
+FAILED_OUT_TMP=""
 
 err() { printf '%s\n' "$*" >&2; }
+
+# Before the main parse, so a later usage error cannot leave a file from an earlier run
+# standing for this one. The value of --timeout is skipped, so `--timeout --failed-out`
+# cannot make the next word a path.
+args=("$@")
+i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  case "${args[$i]}" in
+    --timeout) i=$((i + 1)) ;;
+    --failed-out)
+      [ $((i + 1)) -lt "${#args[@]}" ] || { err "ERROR: --failed-out needs a value"; exit 2; }
+      i=$((i + 1))
+      case "${args[$i]}" in
+        /*) ;;
+        *) err "ERROR: --failed-out needs an absolute path, got '${args[$i]}'"; exit 2 ;;
+      esac
+      FAILED_OUT="${args[$i]}"; FAILED_OUT_OK=1
+      if ! rm -f -- "$FAILED_OUT"; then
+        err "WARNING: --failed-out: cannot remove the existing $FAILED_OUT; not writing it"
+        FAILED_OUT_OK=0
+      fi
+      ;;
+  esac
+  i=$((i + 1))
+done
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -63,8 +101,9 @@ while [ $# -gt 0 ]; do
       case "$TIMEOUT" in (*[!0-9]*|'') err "ERROR: --timeout must be a whole number of seconds, got '$TIMEOUT'"; exit 2 ;; esac
       shift 2
       ;;
+    --failed-out) shift 2 ;;   # validated and acted on above
     --warn-only) WARN_ONLY=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
     -*) err "ERROR: unknown option '$1'"; exit 2 ;;
     *) services+=("$1"); shift ;;
   esac
@@ -118,10 +157,20 @@ inspect_fmt='{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Sta
 
 # Emit "<id> <name> <state> <health> <streak> <probe-epochs…>" per container, taking the
 # id from the loop rather than the template for the reason above.
+#
+# A container that cannot be inspected (it vanished while a deploy recreated it) is
+# emitted as "UNREADABLE <id>" and not as a bare id: a bare id leaves the name empty and
+# `down_state[""]` dies with "bad array subscript" before any report (SERV-298). The
+# callers read this through `$(statuses)`, a subshell, so the marker has to travel in the
+# output for the parent loop to count it; a variable set here would be lost.
 statuses() {
-  local cid
+  local cid out
   for cid in $container_ids; do
-    printf '%s %s\n' "$cid" "$(docker inspect -f "$inspect_fmt" "$cid")"
+    if out="$(docker inspect -f "$inspect_fmt" "$cid")" && [ -n "$out" ]; then
+      printf '%s %s\n' "$cid" "$out"
+    else
+      printf 'UNREADABLE %s\n' "$cid"
+    fi
   done
 }
 
@@ -206,10 +255,16 @@ while :; do
   sleep 10
 done
 
-healthy=""; unhealthy=""; nocheck=""; starting=""; down=""
+healthy=""; unhealthy=""; nocheck=""; starting=""; down=""; unreadable=""
 declare -A unhealthy_id=()
 declare -A down_state=()
 while read -r id name state health streak probes; do
+  [ -n "$id" ] || continue
+  if [ "$id" = "UNREADABLE" ]; then
+    # Broken, not skipped: a container nobody could read must not read as a pass.
+    unreadable="$unreadable ${name:0:12}"
+    continue
+  fi
   name="${name#/}"
   # Not running beats any health verdict: an exited container has a stale health status
   # from before it died, and reporting that would be worse than saying nothing.
@@ -271,7 +326,45 @@ if [ -n "$unhealthy" ]; then
   done
 fi
 
-if [ -n "$unhealthy" ] || [ -n "$down" ]; then
+if [ -n "$unreadable" ]; then
+  printf '\nCOULD NOT BE READ (docker inspect failed; the container may have vanished mid-check):\n'
+  for n in $unreadable; do printf '  - %s\n' "$n"; done
+fi
+
+# Compose service name of each failing container, for the deploy workflows (SERV-566).
+# Only a complete answer is written: one name that cannot be resolved, or one container
+# that could not be read, and the file is left out so a partial list never looks like
+# "everything else is fine". A failed write warns and changes nothing else.
+write_failed_out() {
+  [ -n "$FAILED_OUT" ] && [ "$FAILED_OUT_OK" -eq 1 ] || return 0
+  if [ -n "$unreadable" ]; then
+    err "WARNING: --failed-out: a container could not be read; not writing $FAILED_OUT"
+    return 0
+  fi
+  local n svc names=""
+  for n in $unhealthy $down; do
+    svc="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "${unhealthy_id[$n]}" 2>/dev/null)" || svc=""
+    if [ -z "$svc" ]; then
+      err "WARNING: --failed-out: could not read the compose service of $n; not writing $FAILED_OUT"
+      return 0
+    fi
+    names="$names$svc"$'\n'
+  done
+  if ! FAILED_OUT_TMP="$(mktemp "$FAILED_OUT.XXXXXX" 2>/dev/null)"; then
+    FAILED_OUT_TMP=""
+    err "WARNING: --failed-out: cannot write beside $FAILED_OUT; not writing it"
+    return 0
+  fi
+  trap '[ -z "$FAILED_OUT_TMP" ] || rm -f -- "$FAILED_OUT_TMP"' EXIT
+  # Same directory, then rename, so a reader never sees half a list.
+  if ! { printf '%s' "$names" | LC_ALL=C sort -u >"$FAILED_OUT_TMP" \
+         && chmod 644 "$FAILED_OUT_TMP" && mv -f -- "$FAILED_OUT_TMP" "$FAILED_OUT"; } 2>/dev/null; then
+    err "WARNING: --failed-out: could not write $FAILED_OUT"
+  fi
+}
+write_failed_out
+
+if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$unreadable" ]; then
   # Name the right Makefile target for the project actually being asserted on — a dev
   # failure telling you to run the prod recreate is a recipe for touching prod while
   # debugging dev.

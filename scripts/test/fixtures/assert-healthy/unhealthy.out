@@ -1,0 +1,10 @@
+healthy: 1   unhealthy: 1   not running: 0   starting: 0   no healthcheck: 0
+
+UNHEALTHY:
+  - api-1
+
+A working stack is the deploy's postcondition, so this is a failed deploy even
+though `up -d` succeeded. Investigate with:
+  docker logs <name> --tail 50
+  make force-recreate svc=<name>   # --no-deps is baked in (SERV-63)
+exit=1

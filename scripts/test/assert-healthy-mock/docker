@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Mock `docker` for scripts/test/test-assert-healthy-failed-out.sh (SERV-566). It answers
+# exactly the call shapes scripts/assert-healthy.sh makes and nothing else, from a scenario
+# directory named by MOCK_DOCKER_DIR:
+#   ids                 what `docker compose ps -aq` prints
+#   c/<id>/status       what the status `inspect` prints (absent file: the id is unknown)
+#   c/<id>/fail_status  exists: the status `inspect` fails (a container that vanished)
+#   c/<id>/exit         the one-shot probe's "<exit code> <oneshot label>" (default "1 ")
+#   c/<id>/service      the compose service label; c/<id>/fail_label: that read fails
+#   c/<id>/logs         what `docker logs` prints
+# It is kept apart from scripts/test/mock-bin/docker, which answers backup-nightly.sh's
+# calls and which `make backup-test` depends on. Never reaches a real daemon.
+set -u
+D="${MOCK_DOCKER_DIR:?MOCK_DOCKER_DIR is not set}"
+
+case "${1:-}" in
+  compose)
+    for a in "$@"; do
+      if [ "$a" = ps ]; then cat "$D/ids"; exit 0; fi
+    done
+    echo "mock docker: unhandled compose call: $*" >&2; exit 99 ;;
+  inspect)
+    # inspect -f FORMAT TARGET
+    fmt="$3"; id="$4"; c="$D/c/$id"
+    case "$fmt" in
+      '{{.Name}} '*)
+        [ -e "$c/fail_status" ] && { echo "Error: No such object: $id" >&2; exit 1; }
+        cat "$c/status" ;;
+      *ExitCode*) cat "$c/exit" 2>/dev/null || echo "1 " ;;
+      *compose.service*)
+        [ -e "$c/fail_label" ] && { echo "Error: No such object: $id" >&2; exit 1; }
+        cat "$c/service" ;;
+      *RestartCount*) echo 0 ;;
+      '{{range .State.Health.Log}}'*) cat "$c/healthlog" 2>/dev/null || true ;;
+      *) echo "mock docker: unhandled inspect format: $fmt" >&2; exit 99 ;;
+    esac ;;
+  logs) cat "$D/c/$2/logs" 2>/dev/null || true ;;
+  *) echo "mock docker: unhandled call: $*" >&2; exit 99 ;;
+esac

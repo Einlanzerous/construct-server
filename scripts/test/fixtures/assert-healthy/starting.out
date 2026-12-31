@@ -1,0 +1,8 @@
+Gave up waiting after 0s on: amber
+Reporting on current state — a `(stale)` entry means its healthcheck had not
+re-run yet, so its verdict may still change after this.
+
+healthy: 1   unhealthy: 0   not running: 0   starting: 1   no healthcheck: 0
+
+Everything is running, and nothing is unhealthy.
+exit=0

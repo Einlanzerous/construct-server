@@ -1,0 +1,7 @@
+healthy: 1   unhealthy: 0   not running: 0   starting: 0   no healthcheck: 1
+
+No healthcheck declared (not an error, but these cannot be seen to fail):
+  - pg
+
+Everything is running, and nothing is unhealthy.
+exit=0
