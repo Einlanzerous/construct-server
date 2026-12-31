@@ -22,6 +22,8 @@ describe("the guard must be able to fail", () => {
     ["floating-no-version", 1, "FLOATING", "FROM nginx:alpine\n"],
     ["unmapped", 1, "UNMAPPED", "FROM example.com/nobody/mystery:1.0\n"],
     ["unknown-cycle", 1, "UNKNOWN", "FROM alpine:9.99\n"],
+    // A distroless image takes its Debian cycle from its name (SERV-358).
+    ["distroless-unlisted-cycle", 1, "UNKNOWN", "FROM gcr.io/distroless/static-debian99\n"],
     // Ruling position 1: a digest pins the image (rule 2) but cannot say whether its cycle is
     // supported (rule 1), so a digest on a tag that names no cycle stays UNKNOWN, exit 1.
     ["digest-no-cycle", 1, "UNKNOWN", `FROM alpine@sha256:${D}\n`],

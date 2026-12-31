@@ -19,6 +19,25 @@ const COMPOSE = `services:
     image: ghcr.io/einlanzerous/bravo:\${BRAVO_TAG:-latest}
   plain:
     image: nginx:1.29-alpine
+  listed:
+    image: nginx:1.29-alpine
+    labels:
+      - "construct.healthz-port=3001"
+      - "construct.unprobed=no healthcheck, on purpose"
+      - "example.ref=\${WIKI_TEST_LABEL}"
+  mapped:
+    image: nginx:1.29-alpine
+    labels:
+      construct.healthz-port: "3001"
+      construct.unprobed: "no healthcheck, on purpose"
+      example.ref: "\${WIKI_TEST_LABEL}"
+  block:
+    image: nginx:1.29-alpine
+    labels:
+      example.note: |
+        first
+
+        <b>second</b>
 `;
 
 const ALPHA_DATE = "2026-01-10T12:00:00.000Z";
@@ -78,6 +97,31 @@ before(() => {
 });
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
+
+describe("service page labels", () => {
+  const labels = (name: string): string => {
+    const page = readFileSync(join(fixture, "wiki", "docs", "services", `${name}.md`), "utf8");
+    return /^## Labels\n([\s\S]*?)^## /m.exec(page)?.[1]?.trim() ?? "";
+  };
+
+  before(() => {
+    process.env["WIKI_TEST_LABEL"] = "resolved-value-that-must-not-appear";
+    generate(fixture);
+    delete process.env["WIKI_TEST_LABEL"];
+  });
+
+  it("renders a mapping-form block exactly as a list-form one, uninterpolated (SERV-390)", () => {
+    assert.equal(
+      labels("listed"),
+      "- `construct.healthz-port=3001`\n- `construct.unprobed=no healthcheck, on purpose`\n- `example.ref=${WIKI_TEST_LABEL}`",
+    );
+    assert.equal(labels("mapped"), labels("listed"));
+  });
+
+  it("keeps a block value inside its code span", () => {
+    assert.equal(labels("block"), "- `example.note=first <b>second</b>`");
+  });
+});
 
 describe("pages.json", () => {
   it("lists the same paths on two generations of the same inputs", () => {

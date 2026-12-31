@@ -52,6 +52,10 @@ Debian are `major`, so `node:24` is pinned and `alpine:3` is not. Bun's only cyc
 so `oven/bun:1.3-alpine` passes; pin it tighter when a repo has a reason to (lyceum does,
 LYCM-71), but the rule does not demand it.
 
+A `gcr.io/distroless/*-debianNN` image takes its Debian cycle from its name, not its tag,
+and that cycle is looked up like any other. One endoflife.date does not list
+(`static-debian99`, or a release it has dropped) is `UNKNOWN`, exit 1 (SERV-358).
+
 A cycle inside the 90-day warning window is reported and does not fail. That is the
 window in which to bump on your own schedule instead of the guard's. Go and nginx publish
 no EOL date — a cycle is supported until the second-next one ships — so for those the
@@ -142,8 +146,8 @@ document is exit 2, never 1.
   `generatedAt` is the real clock; `today` is the policy date (`BASE_IMAGE_TODAY`).
 - **`status` is the program's seven statuses, verbatim**: `OK`, `SOON` (inside the warning
   window, not a finding), and the findings `EOL`, `FLOATING`, `UNKNOWN`, `UNMAPPED`,
-  `UNRESOLVED` (a `FROM ${VAR}` with no default). `cycle` is `null` unless the tag named one
-  that endoflife.date lists, so a `FLOATING`, `UNKNOWN` or `UNMAPPED` row has no cycle.
+  `UNRESOLVED` (a `FROM ${VAR}` with no default). `cycle` is `null` unless the tag (for
+  distroless, the image name) named one that endoflife.date lists, so a `FLOATING`, `UNKNOWN` or `UNMAPPED` row has no cycle.
 - **`repos[].state`**: `read` (tree read, every Dockerfile read); `partial` (tree read, at
   least one Dockerfile read and at least one not: `unreadablePaths` names the failed ones
   and the readable files' rows stay in `images[]`); `unreadable` (the tree could not be

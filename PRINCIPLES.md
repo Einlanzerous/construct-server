@@ -146,6 +146,20 @@ Keep the type vocabulary small. In practice there are four:
 | `fix:` | yes (patch) | Bugfixes, small tweaks, and **sub-feature work** — small UI changes, polish, follow-up adjustments inside an already-shipped feature |
 | `chore:` | **NO** | Docs only, or genuinely minor CI/tooling tweaks |
 
+**The config has to say so.** release-please skips a release only when the changelog
+would be empty. A `chore` entry in `changelog-sections` puts chores in it, so a
+chore-only push cuts a patch release unless the entry carries `"hidden": true`.
+Set it on `chore`, `docs`, `style`, `test`, `build` and `ci`:
+
+```json
+{ "type": "chore", "section": "Maintenance", "hidden": true }
+```
+
+A config with no `changelog-sections` hides them already. A breaking change
+(`chore!:`) still releases. A config that lists sections keeps `refactor`, `perf`
+and `revert` visible, because they change what ships. With no list, release-please
+also hides `refactor`, so a refactor-only push cuts no release there (SERV-490).
+
 **The non-obvious rule: `fix:` covers sub-feature work**, not just bugs. A small UI
 tweak inside an existing feature is a `fix:`, not a `feat:`. "Feat" is reserved for
 net-new functionality the user couldn't do before; "fix" handles everything from
@@ -536,6 +550,21 @@ the platform owner has surfaced explicitly:
   code is non-obvious — a workaround, a constraint, a surprising invariant.
 - **Don't validate scenarios that can't happen** in internal code. Validate at
   system boundaries (user input, external APIs) and trust the rest.
+
+**A throwaway Postgres keeps its data in memory.** The image declares a volume, so
+one started without a mount leaves an anonymous volume on the box's disk unless it
+is removed with its volumes. In a workflow service, a script, a Makefile or a command
+typed by hand, mount a tmpfs on the data directory and remove with `docker rm -fv`:
+
+```sh
+docker run -d --rm --name <unique> \
+  --mount type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=1g \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1::5432 postgres:16.15-alpine
+docker rm -fv <unique>
+```
+
+That is the data path up to Postgres 17. Give the container a name of your own:
+other sessions share the box (SERV-344).
 
 ### 7a. DRY sweep on major work
 
