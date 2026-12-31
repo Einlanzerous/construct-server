@@ -219,7 +219,8 @@ It is for logging only: no backend may trust it.
 
 Rotation is `ansible/roles/server/templates/traefik-access.j2` (rendered by the server role, which keeps `/etc/logrotate.d/traefik-access` in step with the repo; edit the template, never the installed copy): daily, `rotate 14`, `maxsize 200M`, `compress`,
 `delaycompress`, `sharedscripts`, rename rotation (never `copytruncate`), postrotate
-`docker kill -s USR1 traefik` (Traefik reopens its log on USR1; a signal, not a restart).
+`docker exec traefik kill -USR1 1` (Traefik reopens its log on USR1; a signal, not a restart). Never
+`docker kill` here: it cancels the restart policy, and Traefik then stays down after a reboot (SERV-603).
 
 ### Rollout (owner-attended; order matters)
 

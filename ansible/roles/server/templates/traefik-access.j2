@@ -20,6 +20,9 @@
 #     on SIGUSR1. stderr is NOT discarded, so a failed signal reaches logrotate's
 #     output (journal); `|| true` only keeps a stopped container from failing the run.
 #     A missed reopen shows up as a growing access.log.1 (the collector reports it).
+#   * docker exec, NOT docker kill: any `docker kill`, whatever the signal, cancels the
+#     container's restart policy while it keeps running, so `unless-stopped` does not
+#     bring Traefik back at the next boot (SERV-603, moby/moby#47792).
 /var/lib/docker/volumes/construct-server_traefik_access_logs/_data/access.log {
     daily
     rotate 14
@@ -31,6 +34,6 @@
     notifempty
     create 0644 root root
     postrotate
-        docker kill -s USR1 traefik >/dev/null || true
+        docker exec traefik kill -USR1 1 || true
     endscript
 }
