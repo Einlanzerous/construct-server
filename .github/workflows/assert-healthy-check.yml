@@ -1,0 +1,39 @@
+name: assert-healthy check
+
+# SERV-566: scripts/assert-healthy.sh against a mock docker (scripts/test/assert-healthy-mock).
+# GitHub-hosted on purpose: it needs no daemon and no secret, and the repo's own runner is
+# the production host.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy-failed-out.sh'
+      - 'scripts/test/assert-healthy-mock/**'
+      - 'scripts/test/fixtures/assert-healthy/**'
+      - 'Makefile'
+      - '.github/workflows/assert-healthy-check.yml'
+  pull_request:
+    paths:
+      - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy-failed-out.sh'
+      - 'scripts/test/assert-healthy-mock/**'
+      - 'scripts/test/fixtures/assert-healthy/**'
+      - 'Makefile'
+      - '.github/workflows/assert-healthy-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: assert-healthy.sh keeps its output and writes the failed-service file
+        run: make assert-healthy-test
