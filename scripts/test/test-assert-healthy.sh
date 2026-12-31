@@ -79,14 +79,17 @@ frame() {
 c() {
   local at="$1" id="$2" name="$3"
   local state=running exit=0 oneshot=- service="$3" oneoff=False health=none streak=0 probe=0
+  # Up long before the run unless a scenario says otherwise: seconds from its start.
+  local restarts=0 up=-3600
   shift 3
   local "$@"
   case "$health" in
     none) probe=0 ;;
     *) [ "$probe" != 0 ] || probe=$(( T0 + at + 5 )) ;;
   esac
-  printf '/%s %s %s %s %s %s %s %s %s\n' "$name" "$state" "$exit" "$oneshot" "$service" "$oneoff" \
-    "$health" "$streak" "$probe" > "$MOCK_STATE/frames/$at/$id"
+  printf '/%s %s %s %s %s %s %s %s %s %s %s\n' "$name" "$state" "$exit" "$restarts" \
+    "$("$REAL_DATE" -u -d "@$(( T0 + up ))" +%Y-%m-%dT%H:%M:%S.000000000Z)" \
+    "$oneshot" "$service" "$oneoff" "$health" "$streak" "$probe" > "$MOCK_STATE/frames/$at/$id"
 }
 
 # expect <exit code> <timeout> [text that must appear...]; `!text` must not appear.
@@ -208,6 +211,61 @@ scenario "a container that can never be inspected fails"
 frame 0 a b
 c 0 a web health=healthy
 expect 1 30 'UNREADABLE: 1'
+
+# ---- SERV-402: a crash loop --------------------------------------------------------
+
+scenario "a loop sampled in starting at the deadline fails"
+frame 0 a
+c 0 a crowdsec health=starting restarts=3 up=-5
+frame 60 a
+c 60 a crowdsec health=starting restarts=5 up=55
+expect 1 150 'RESTARTED' 'crowdsec (3 -> 5)' 'log line of crowdsec'
+
+scenario "a loop with no healthcheck, sampled running right after recreate, fails"
+frame 0 a
+c 0 a cloudflared up=-1
+frame 10 a
+c 10 a cloudflared restarts=1 up=9
+frame 20 a
+c 20 a cloudflared restarts=2 up=19
+expect 1 300 'cloudflared (0 -> 2)'
+
+scenario "a loop that shows healthy between crashes fails"
+frame 0 a
+c 0 a web health=healthy restarts=4 up=-2
+frame 30 a
+c 30 a web health=healthy restarts=5 up=25
+expect 1 300 'web (4 -> 5)'
+
+scenario "restarts from before the run are the baseline, and pass"
+frame 0 a b
+c 0 a web health=healthy restarts=10
+c 0 b cloudflared restarts=10
+expect 0 300 'nothing is unhealthy' '!RESTARTED'
+
+scenario "a restart just before the run is watched, then passes"
+frame 0 a
+c 0 a cloudflared state=restarting restarts=1 up=-20
+frame 10 a
+c 10 a cloudflared restarts=1 up=8
+expect 0 300 'Seen restarting' '!RESTARTED' '!Gave up'
+
+scenario "a replacement that restarts fails: a new container starts from zero"
+frame 0 old
+c 0 old web health=starting restarts=7
+frame 10 new
+c 10 new web health=healthy restarts=1 up=5
+expect 1 300 'web (0 -> 1)'
+
+scenario "amber with old restarts, still starting at the deadline, passes"
+frame 0 a
+c 0 a amber health=starting restarts=2
+expect 0 300 'Gave up waiting after 300s on: amber' '!RESTARTED'
+
+scenario "a new container with no healthcheck passes once it has stayed up"
+frame 0 a
+c 0 a cloudflared up=-1
+expect 0 300 'nothing is unhealthy' '!Gave up'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

@@ -50,6 +50,10 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 COMPOSE_PROJECT="${COMPOSE_PROJECT:-}"
 
 TIMEOUT=300
+# How long a container that could be crash-looping is watched after it starts: one with no
+# healthcheck, or one Docker has already restarted. Docker waits at most 60s between
+# restarts, so a loop that dies soon after starting restarts again inside this.
+SETTLE=60
 WARN_ONLY=0
 services=()
 
@@ -114,10 +118,10 @@ ids() {
 #
 # FailingStreak and the probe timestamps are carried because a health STATUS on its own
 # is a stale answer — see the wait loop for what that costs.
-inspect_fmt='{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{or (index .Config.Labels "construct.oneshot") "-"}} {{or (index .Config.Labels "com.docker.compose.service") "-"}} {{or (index .Config.Labels "com.docker.compose.oneoff") "-"}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
+inspect_fmt='{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{.State.StartedAt}} {{or (index .Config.Labels "construct.oneshot") "-"}} {{or (index .Config.Labels "com.docker.compose.service") "-"}} {{or (index .Config.Labels "com.docker.compose.oneoff") "-"}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
 
-# One look at the project, into `snap`: "<id> <name> <state> <exit> <oneshot> <service>
-# <oneoff> <health> <streak> <probe-epochs…>" per container, taking the id from the loop
+# One look at the project, into `snap`: "<id> <name> <state> <exit> <restarts> <started>
+# <oneshot> <service> <oneoff> <health> <streak> <probe-epochs…>" per container, taking the id from the loop
 # rather than the template for the reason above.
 #
 # The containers are listed afresh every time (SERV-298). A container can be replaced
@@ -181,18 +185,28 @@ fi
 # deadline. That is reported rather than failed, and is why the loop reports what it was
 # still waiting on instead of claiming everything settled.
 #
-# Separately, the loop records every container it ever observes `restarting`. A container
-# that crash-loops is only `restarting` part of the time — sample it during one of its
-# short-lived `running` phases and, if it declares no healthcheck, it is indistinguishable
-# from a working service. That is most of the dev project (SERV-97), and the cold-start
-# failure SERV-77 measured at 10 restarts per service looks exactly like this. It is
-# reported rather than failed: a single restart while dependencies settle is normal on a
-# cold deploy, and prod's own init-db step runs after `up -d`, so failing on it would turn
-# every cold deploy red. Still `restarting` at the end is a different matter and does fail,
-# via the not-running path below.
+# Separately, a restart count that RISES while this is watching fails the run (SERV-402).
+# A status cannot show a crash loop: each restart puts health back to `starting`, which is
+# not a failure at the deadline, and a container with no healthcheck sampled between two
+# crashes looks like any working service. The count a container already had at the first
+# look is its baseline and is not held against it, since a cold deploy restarts services
+# while their dependencies settle (SERV-77). One created after that first look starts from
+# zero. A service that restarts while this watches and then recovers goes red as well;
+# running the check again takes a new baseline.
+#
+# Watching has to last long enough to see a second crash, so a container with no
+# healthcheck, or with restarts behind it, is waited on until it has been up SETTLE
+# seconds. What this cannot see is a loop that runs longer than that between crashes, or
+# than the timeout allows.
 script_start="$(date +%s)"
 deadline=$(( script_start + TIMEOUT ))
 flapped=""
+# Restart counts: each container's at the first look (its baseline), and the services
+# whose count has since gone past it, as "<name> <baseline> -> <now>".
+declare -A baseline=()
+declare -A rose=()
+declare -A at_start=()
+first_look=1
 # Services that have had a container at any look. One that has none by the end was removed
 # and not replaced, which no look at the remaining containers can show. One-off
 # `compose run` containers are left out: going away is what they are for.
@@ -204,9 +218,22 @@ extra=0
 while :; do
   waiting=""
   take_snapshot
+  if [ "$first_look" -eq 1 ]; then
+    # Every id the first listing returned, including one inspect could not read yet.
+    for cid in $container_ids; do at_start["$cid"]=1; done
+    first_look=0
+  fi
+  now="$(date +%s)"
   present=()
   for line in "${snap[@]}"; do
-    read -r _id name state _exit _oneshot service oneoff health streak probes <<< "$line"
+    read -r id name state exitcode restarts started oneshot service oneoff health streak probes <<< "$line"
+    name="${name#/}"
+    if [ -z "${baseline[$id]:-}" ]; then
+      if [ -n "${at_start[$id]:-}" ]; then baseline["$id"]="$restarts"; else baseline["$id"]=0; fi
+    fi
+    if [ "$restarts" -gt "${baseline[$id]}" ] && [ "$state $exitcode $oneshot" != "exited 0 true" ]; then
+      rose["$name"]="${baseline[$id]} -> $restarts"
+    fi
     if [ "$service" != "-" ] && [ "$oneoff" != "True" ]; then
       seen_service["$service"]=1
       present["$service"]=1
@@ -215,10 +242,9 @@ while :; do
     # container, and does not: a command on the left of `&&` is exempt, which is exactly
     # the rule that makes this idiom safe. Stated because the reflex is to "fix" it.
     case " $flapped " in
-      *" ${name#/} "*) ;;
-      *) [ "$state" = "restarting" ] && flapped="$flapped ${name#/}" ;;
+      *" $name "*) ;;
+      *) [ "$state" = "restarting" ] && flapped="$flapped $name" ;;
     esac
-    name="${name#/}"
     last_probe="${probes##* }"
     case "${last_probe}" in (*[!0-9]*|'') last_probe=0 ;; esac
     if [ "$state" = "restarting" ] || [ "$state" = "created" ] || [ "$state" = "removing" ]; then
@@ -231,6 +257,13 @@ while :; do
       elif [ "$health" = "healthy" ] && [ "${streak:-0}" -gt 0 ]; then
         waiting="$waiting $name(failing)"
       fi
+    fi
+    if [ "$state" = "running" ] && { [ "$health" = "none" ] || [ "$restarts" -gt 0 ]; }; then
+      started_at="$(date -d "$started" +%s 2>/dev/null || echo 0)"
+      case " $waiting " in
+        *" $name"[\ \(]*) ;;
+        *) [ $(( now - started_at )) -ge "$SETTLE" ] || waiting="$waiting $name(settling)" ;;
+      esac
     fi
   done
 
@@ -267,7 +300,7 @@ declare -A down_state=()
 [ "$listed" -eq 1 ] || { err "ERROR: 'docker compose ps' failed while waiting — no verdict"; exit 2; }
 
 for line in "${snap[@]}"; do
-  read -r id name state exitcode oneshot service oneoff health streak probes <<< "$line"
+  read -r id name state exitcode restarts _started oneshot service oneoff health streak probes <<< "$line"
   name="${name#/}"
   # Not running beats any health verdict: an exited container has a stale health status
   # from before it died, and reporting that would be worse than saying nothing.
@@ -300,11 +333,24 @@ if [ -n "$nocheck" ]; then
   for n in $nocheck; do printf '  - %s\n' "$n"; done
 fi
 
-if [ -n "$flapped" ]; then
-  printf '\nRestarted while this was watching (settled, so not a failure — but look if it\n'
-  printf 'repeats, especially for a service with no healthcheck above):\n'
-  for n in $flapped; do printf '  - %s (restart count: %s)\n' "$n" \
-    "$(docker inspect -f '{{.RestartCount}}' "$n" 2>/dev/null || echo '?')"; done
+settled=""
+for n in $flapped; do
+  [ -n "${rose[$n]:-}" ] || settled="$settled $n"
+done
+if [ -n "$settled" ]; then
+  printf '\nSeen restarting, but the restart count has not risen since the first look (not a\n'
+  printf 'failure — but look if it repeats, especially with no healthcheck above):\n'
+  for n in $settled; do printf '  - %s\n' "$n"; done
+fi
+
+if [ "${#rose[@]}" -gt 0 ]; then
+  printf '\nRESTARTED while this was watching (restart count at the first look -> now):\n'
+  for n in "${!rose[@]}"; do
+    printf '  - %s (%s)\n' "$n" "${rose[$n]}"
+    docker logs "$n" --tail 5 2>&1 | sed 's/^/      /' || true
+  done
+  printf 'A crash loop looks like this whatever its status says. If it restarted once while\n'
+  printf 'a dependency came up and has recovered, run the check again.\n'
 fi
 
 if [ -n "$down" ]; then
@@ -338,7 +384,7 @@ if [ "$vanished" -gt 0 ]; then
   printf '\nUNREADABLE: %s listed container(s) could not be inspected, so their state is unknown.\n' "$vanished"
 fi
 
-if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$gone" ] || [ "$vanished" -gt 0 ]; then
+if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$gone" ] || [ "$vanished" -gt 0 ] || [ "${#rose[@]}" -gt 0 ]; then
   # Name the right Makefile target for the project actually being asserted on — a dev
   # failure telling you to run the prod recreate is a recipe for touching prod while
   # debugging dev.
