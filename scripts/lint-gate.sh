@@ -281,8 +281,10 @@ split_segments() {
           }
           # The `&` of `2>&1` or `&>`, and the `|` of `>|`, control nothing.
           redir = (c == "&" && (pv == ">" || pv == "<" || nx == ">")) || (c == "|" && pv == ">")
-          emit(cur, c != ";" && !redir); cur = ""
-          if (c == "|" && !redir) pre = 1
+          # Part of the word, so a `|` after it still marks this whole segment.
+          if (redir) { cur = cur c; continue }
+          emit(cur, c != ";"); cur = ""
+          if (c == "|") pre = 1
           continue
         }
         cur = cur c

@@ -310,11 +310,14 @@ expect allow "$D" "true || cd $C; git push"
 expect allow "$D" "cd $C | cat; git push"
 expect allow "$D" "echo y | cd $C; git push"
 expect allow "$D" "cd $C & git push"
+expect allow "$D" "cd $C 2>&1 | tee log; git push"
+expect allow "$D" "cd $C &>/dev/null | cat; git push"
 expect allow "$D" "true ||
 cd $C; git push"
 # …but one that only has a fallback after it, or a redirect beside it, does.
 expect deny  "$C" "cd $D || exit 1; git push"
 expect deny  "$C" "cd $D &>/dev/null && git push"
+expect deny  "$D" "git push origin main 2>&1 | tail -3"
 # …until an absolute path settles it again.
 expect deny  "$C" "cd \"\$WT\"; git -C $D push"
 
