@@ -28,7 +28,7 @@ if [ -n "${SHIM_RACE_FROM:-}" ] && [ -n "${SHIM_RACE_TO:-}" ]; then
       fi
       tip="$("$real" -C "$SHIM_RACE_TO" rev-parse -q --verify refs/heads/estate-results 2>/dev/null)"
       if [ -n "$tip" ] && [ "$tip" = "$("$real" -C "$SHIM_RACE_FROM" rev-parse HEAD)" ]; then
-        "$real" -C "$SHIM_RACE_FROM" commit -q --allow-empty -m "racer again"
+        "$real" -c user.name=racer -c user.email=racer@example.invalid -C "$SHIM_RACE_FROM" commit -q --allow-empty -m "racer again"
       fi
       force=()
       [ "${SHIM_RACE_FORCE:-}" = 1 ] && force=(--force)
