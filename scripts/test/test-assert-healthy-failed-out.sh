@@ -231,7 +231,7 @@ else
   chmod 755 "$RO"
 fi
 run mixed --timeout 60 --failed-out "$F"
-[ -z "$(ls -A "$T/out-dir" | grep -v -e '^failed.txt$' || true)" ] && ok "no temp file left beside the file" || fail "temp file left: $(ls -A "$T/out-dir")"
+[ -z "$(find "$T/out-dir" -mindepth 1 ! -name failed.txt)" ] && ok "no temp file left beside the file" || fail "temp file left: $(ls -A "$T/out-dir")"
 
 # --- make passes the flag through (dry run: nothing is executed) ----------------------
 echo "make passes --failed-out"
