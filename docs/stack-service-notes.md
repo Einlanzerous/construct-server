@@ -29,9 +29,23 @@ only: never a router or a published port.
 
 (PLIM-8). First init only, unlike the script below. That cluster has its own admin
 role (`private_admin`, not `postgres`), no published port, and sits on the internal
-`private_db_net`, not `construct_net`; it is backed up as label `private`. Plimsoll
-(port 4016, PLIM-7) is its only client. It must never get a router, tunnel, public
-hostname or Access app.
+`private_db_net`, not `construct_net`; it is backed up as label `private`. It must
+never get a router, tunnel, public hostname or Access app.
+
+It holds two databases, each with its own role: `plimsoll` (port 4016, PLIM-7) and
+`freeboard` (FRBD-71). Neither role can connect to the other's database. They share the
+admin password, a restart, a Postgres upgrade and the network. Backups are a dump per
+database, so either can be restored alone. Plimsoll is the only client until Freeboard's
+service is added.
+
+**Adding a role to a cluster that already exists** takes a hand step, because the init
+script ran once, when the cluster was made. After the deploy that carries the new
+password has recreated the container:
+
+    docker exec -i postgres-private bash < /opt/construct-server/db/init-private-db.sh
+
+It is safe to run again. Add the new database to `BACKUP_MUST_DUMP_PRIVATE` only once it
+exists, or that night's backup fails; it is dumped from the start either way.
 
 Plimsoll itself has one public route (PLIM-146, which replaced the earlier
 no-public-route rule): `plimsoll.zerogravity.industries`, through the tunnel and

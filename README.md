@@ -115,7 +115,7 @@ Previously on the roadmap, now in active use: Copyparty, Switchyard (which repla
 
 ## 🗄️ Database Architecture
 
-A shared PostgreSQL 16 instance provides logically isolated databases for application services. A second cluster, `postgres-private`, holds Plimsoll's database apart from them: no published port, off `construct_net`, with its own admin role. A third, `postgres-paquebot`, does the same for Paquebot.
+A shared PostgreSQL 16 instance provides logically isolated databases for application services. A second cluster, `postgres-private`, holds Plimsoll's and Freeboard's databases apart from them: no published port, off `construct_net`, with its own admin role. A third, `postgres-paquebot`, does the same for Paquebot.
 
 | Service | Database | User | Migrations |
 |---------|----------|------|------------|

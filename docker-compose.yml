@@ -549,7 +549,9 @@ services:
   # shares with only the services that use it. It is NOT on construct_net.
   #
   # This keeps other services out, not the host: anything with the docker socket
-  # can still exec in. Only plimsoll depends_on it, and that service is Go, so it
+  # can still exec in. It holds one database and role each for plimsoll and freeboard
+  # (FRBD-71); neither role can connect to the other's. Freeboard's own service is not
+  # here yet. Only plimsoll depends_on it, and that service is Go, so it
   # re-resolves after a recreate. Use `make recreate`, whose --no-deps stops a change
   # aimed at plimsoll from reaching this container.
   #
@@ -560,7 +562,8 @@ services:
   # lines; use the healthcheck, and the client's own errors, instead.
   #
   # Backed up nightly as label `private` (config/backup/backup.conf). Provisioned by
-  # db/init-private-db.sh on first init only; see that file for rotation.
+  # db/init-private-db.sh on first init only; see that file for rotation and for adding a
+  # service to a cluster that already exists.
   postgres-private:
     image: postgres:16.15-alpine@sha256:44c4ee9810eff91f7eab4d822642e01115b1a9eccce4bcbdde7604752d68eac6
     container_name: postgres-private
@@ -585,6 +588,7 @@ services:
       - POSTGRES_DB=postgres
       - POSTGRES_PASSWORD=${POSTGRES_PRIVATE_PASSWORD}
       - PLIMSOLL_DB_PASSWORD=${PLIMSOLL_DB_PASSWORD}
+      - FREEBOARD_DB_PASSWORD=${FREEBOARD_DB_PASSWORD}
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "private_admin", "-d", "postgres"]
       interval: 30s

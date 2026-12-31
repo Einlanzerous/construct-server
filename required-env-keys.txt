@@ -44,7 +44,8 @@ SEXTANT_DB_PASSWORD
 SEXTANT_OWNER_EMAIL
 SWITCHYARD_DB_PASSWORD
 
-# --- private postgres (postgres-private, db/init-private-db.sh) — PLIM-8 ---
+# --- private postgres (postgres-private, db/init-private-db.sh) — PLIM-8, FRBD-71 ---
+FREEBOARD_DB_PASSWORD
 PLIMSOLL_DB_PASSWORD
 POSTGRES_PRIVATE_PASSWORD
 
