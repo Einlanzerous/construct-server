@@ -28,46 +28,36 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# TWO FIXTURES, DERIVED FROM THE REAL COMPOSE SO NEITHER DEPENDS ON ITS STATE AT ONE MOMENT.
-# $RAW_COMPOSE is heitan before the owner's commit (SERV-268): its audience back to the
-# `__HEITAN_ACCESS_AUD__` placeholder in both places and no backend reading it. The cases that
-# are ABOUT the placeholder, about a missing reader, and SERV-266's stand-in gateway start there.
-# $TMP/real is the edge once every placeholder is replaced: each `__<SVC>_ACCESS_AUD__` swapped
-# for a synthetic tag (never a real one) and heitan's backends given that tag, which is the state
-# the owner's steps produce. The edge-gating cases run against it. Since SERV-268 merged, the
-# real compose already is that shape with a real tag; the fixtures normalise both directions.
+# TWO FIXTURES, DERIVED FROM THE REAL COMPOSE. Both swap heitan's real audience out, and
+# neither names a service, so a new gateway reader needs no edit here (SERV-584: the suite
+# listed the readers by hand, sextant became one, and setup stopped before any case ran).
+# $TMP/real is the shipped shape under a synthetic tag: heitan's audience is replaced
+# wherever it appears, its readers included. The edge-gating cases run against it.
+# $RAW_COMPOSE is heitan before the owner's commit (SERV-268): its audience is the
+# `__HEITAN_ACCESS_AUD__` placeholder and no backend reads it. The cases that are ABOUT the
+# placeholder, about a missing reader, and SERV-266's stand-in gateway start there.
 RAW_COMPOSE="$TMP/raw-compose.yml"
-python3 - "$REPO/docker-compose.yml" "$RAW_COMPOSE" <<'PYEND'
-import re, sys
-s = open(sys.argv[1]).read()
-own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=([0-9a-f]{64})$", s, re.M)
-if own:
-    s = s.replace(own.group(1), "__HEITAN_ACCESS_AUD__")
-    s = re.sub(r"^      - CF_ACCESS_GATEWAY_AUD=__HEITAN_ACCESS_AUD__\n", "", s, flags=re.M)
-assert "CF_ACCESS_GATEWAY_AUD=" not in "".join(l for l in s.splitlines(True) if not l.lstrip().startswith("#")), \
-    "raw fixture: a gateway reader other than heitan's is in the compose; extend this normalisation"
-open(sys.argv[2], "w").write(s)
-PYEND
 REAL="$TMP/real"
 mkdir -p "$REAL/scripts" "$REAL/config/traefik/dynamic"
 cp "$REPO/scripts/check-edge-auth.sh" "$REAL/scripts/"
 cp "$REPO/config/traefik/traefik.yml" "$REAL/config/traefik/"
 cp "$REPO/config/traefik/dynamic/routers.yml" "$REAL/config/traefik/dynamic/"
-python3 - "$RAW_COMPOSE" "$REAL/docker-compose.yml" <<'PYEND'
+python3 - "$REPO/docker-compose.yml" "$RAW_COMPOSE" "$REAL/docker-compose.yml" <<'PYEND' || { echo "setup: could not build the compose fixtures" >&2; exit 2; }
 import hashlib, re, sys
-raw = open(sys.argv[1]).read()
+src, raw_out, real_out = sys.argv[1:4]
+s = open(src).read()
+own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=([0-9a-f]{64})$", s, re.M)
+assert own, "heitan carries no literal HEITAN_CF_ACCESS_AUD in the compose"
+s = s.replace(own.group(1), "__HEITAN_ACCESS_AUD__")
 def tag(m):   # one distinct, synthetic 64-hex tag per placeholder name
     return hashlib.sha256(m.group(0).encode()).hexdigest()
-real = re.sub(r"__[A-Z0-9_]+_ACCESS_AUD__", tag, raw)
-# The same tag (heitan's own) on every backend reader (switchyard-mcp, switchyard, cook_book), as the owner's commit puts it.
-own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=(\S+)$", real, re.M)
-if own:
-    for anchor in ("      - CF_ACCESS_MCP_AUD=", "      - MCP_CF_ACCESS_AUD=",
-                   "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries\n"):
-        assert real.count(anchor) == 1, anchor
-        line = f"      - CF_ACCESS_GATEWAY_AUD={own.group(1)}\n"
-        real = real.replace(anchor, anchor + line if anchor.endswith("\n") else line + anchor)
-open(sys.argv[2], "w").write(real)
+open(real_out, "w").write(re.sub(r"__[A-Z0-9_]+_ACCESS_AUD__", tag, s))
+reader = r"^ +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD="
+raw, n = re.subn(reader + r"__HEITAN_ACCESS_AUD__\n", "", s, flags=re.M)
+assert n, "no service in the compose reads heitan's audience"
+left = re.findall(reader + r".*$", raw, re.M)
+assert not left, f"a gateway reader carries something other than heitan's audience: {left}"
+open(raw_out, "w").write(raw)
 PYEND
 CHECK="${CHECK:-$REAL/scripts/check-edge-auth.sh}"
 PLANT_COMPOSE="$REAL/docker-compose.yml"
@@ -465,11 +455,28 @@ HT_HOST="heitan.zerogravity.industries"
 PH="__HEITAN_ACCESS_AUD__"
 HT_AUD="$(sed -n 's/^ *- HEITAN_CF_ACCESS_AUD=\(.*\)$/\1/p' "$REAL/docker-compose.yml")"
 [ "${#HT_AUD}" -eq 64 ] || { echo "setup: could not read heitan's realised audience" >&2; exit 2; }
+# How many services read it, counted rather than typed, so adding one is not an edit here.
+READERS="$(grep -cE '^ +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD=' "$REAL/docker-compose.yml")"
+READERS_OK="ok    $READERS backend reader(s) accept heitan's own audience"
+# set_reader <service> [<value>] -- change one service's gateway audience, or remove the line.
+set_reader() {
+  python3 - "$TMP/planted/docker-compose.yml" "$@" <<'PYEND'
+import re, sys
+path, svc, value = sys.argv[1], sys.argv[2], (sys.argv[3:] or [None])[0]
+s = open(path).read()
+block = re.search(rf"^  {re.escape(svc)}:\n(?:(?:    .*|\s*|  #.*)\n)*", s, re.M)
+assert block, f"no service {svc}"
+new, n = re.subn(r"^( +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD=).*\n",
+                 lambda m: "" if value is None else m.group(1) + value + "\n", block.group(0), flags=re.M)
+assert n == 1, f"{svc} has {n} gateway reader lines, expected 1"
+open(path, "w").write(s[:block.start()] + new + s[block.end():])
+PYEND
+}
 
 PLANT_COMPOSE="$REPO/docker-compose.yml"
 world; planted
-run_planted "the real compose as shipped -> green, no placeholder, both backends read heitan's tag" 0 \
-  "ok    3 backend reader(s) accept heitan's own audience"
+run_planted "the real compose as shipped -> green, no placeholder, every backend reads heitan's tag" 0 \
+  "$READERS_OK"
 if printf '%s' "$OUT" | grep -q 'PEND  placeholder'; then bad "the shipped compose still carries a placeholder"; fi
 
 PLANT_COMPOSE="$RAW_COMPOSE"
@@ -488,10 +495,10 @@ run_planted_live "a deploy (live) on the placeholder -> red, naming both places"
 PLANT_COMPOSE="$REAL/docker-compose.yml"
 world; planted
 run_planted_live "a deploy (live) once both are replaced and the backends read it -> green" 0 \
-  "ok    3 backend reader(s) accept heitan's own audience" "ok    edge: $HT_HOST is gated by Access"
+  "$READERS_OK" "ok    edge: $HT_HOST is gated by Access"
 
 world; planted
-run_planted "no placeholder anywhere -> no PEND" 0 "ok    3 backend reader(s) accept heitan's own audience"
+run_planted "no placeholder anywhere -> no PEND" 0 "$READERS_OK"
 if printf '%s' "$OUT" | grep -q 'PEND  placeholder'; then bad "a real audience was reported as a placeholder"; fi
 
 # Only the map entry replaced: the map says one thing and the service another.
@@ -503,22 +510,22 @@ run_planted "the map entry replaced but heitan's own variable not -> red (check 
 
 # A real audience and a backend that does not accept it: the silent-and-green failure.
 PLANT_COMPOSE="$REAL/docker-compose.yml"
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - MCP_CF_ACCESS_AUD=" "      - MCP_CF_ACCESS_AUD="
+world; planted; set_reader switchyard-mcp
 run_planted "real audience, switchyard-mcp does not read it -> red, naming the reader and the value" 1 \
   "FAIL  heitan forwards to switchyard but switchyard-mcp carries no CF_ACCESS_GATEWAY_AUD" \
   "Set the gateway audience on switchyard-mcp to HEITAN_CF_ACCESS_AUD ($HT_AUD)"
 
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - CF_ACCESS_MCP_AUD=" "      - CF_ACCESS_MCP_AUD="
+world; planted; set_reader switchyard
 run_planted "real audience, the Switchyard API does not read it -> red (the one that 401s at the exchange)" 1 \
   "FAIL  heitan forwards to switchyard but switchyard carries no CF_ACCESS_GATEWAY_AUD"
 
 # Commonplace (COOK-52): cook_book is the one reader for that backend, and its listener is off
-# without the tag. The line sits after PUBLIC_ORIGIN in the fixture.
-world; planted; subst docker-compose.yml "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries"$'\n'"      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n' "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries"$'\n'
+# without the tag.
+world; planted; set_reader cook_book
 run_planted "real audience, cook_book does not read it -> red, naming the reader" 1 \
   "FAIL  heitan forwards to commonplace but cook_book carries no CF_ACCESS_GATEWAY_AUD"
 
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - CF_ACCESS_MCP_AUD=" "      - CF_ACCESS_GATEWAY_AUD=$OTHER_AUD"$'\n'"      - CF_ACCESS_MCP_AUD="
+world; planted; set_reader switchyard "$OTHER_AUD"
 run_planted "the API reads a different tag than heitan presents -> red, both shown" 1 \
   "FAIL  switchyard CF_ACCESS_GATEWAY_AUD is not heitan's own audience (HEITAN_CF_ACCESS_AUD)" \
   "switchyard: $OTHER_AUD" "heitan: $HT_AUD"
@@ -529,21 +536,13 @@ run_planted "heitan naming its own audience with the reader suffix -> red" 1 \
   "FAIL  heitan is deployed but carries no literal HEITAN_CF_ACCESS_AUD"
 
 # Sextant (SERV-412, SXT-100): sextant is the one reader for that backend (its MCP listener and
-# the API are one container). The shipped compose names no sextant URL, so each case plants it.
-SX_URL=$'      - HEITAN_BACKEND_SEXTANT_URL=http://sextant:4022/mcp\n'
-SX_AUD=$'      - SEXTANT_CF_ACCESS_GATEWAY_AUD='"$HT_AUD"$'\n'
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-run_planted "real audience, a sextant URL, sextant does not read it -> red, naming the reader" 1 \
+# the API are one container), under a variable name with its own prefix.
+world; planted; set_reader sextant
+run_planted "real audience, sextant does not read it -> red, naming the reader" 1 \
   "FAIL  heitan forwards to sextant but sextant carries no CF_ACCESS_GATEWAY_AUD" \
   "Set the gateway audience on sextant to HEITAN_CF_ACCESS_AUD ($HT_AUD)"
 
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"$SX_AUD"
-run_planted "a sextant URL and sextant reads heitan's audience -> green, four readers" 0 \
-  "ok    4 backend reader(s) accept heitan's own audience"
-
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"      - SEXTANT_CF_ACCESS_GATEWAY_AUD=$OTHER_AUD"$'\n'
+world; planted; set_reader sextant "$OTHER_AUD"
 run_planted "sextant reads a different tag than heitan presents -> red, both shown" 1 \
   "FAIL  sextant SEXTANT_CF_ACCESS_GATEWAY_AUD is not heitan's own audience (HEITAN_CF_ACCESS_AUD)" \
   "sextant: $OTHER_AUD" "heitan: $HT_AUD"
