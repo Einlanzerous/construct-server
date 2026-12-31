@@ -707,18 +707,20 @@ a container.
 
 ### What the prober can see today
 
-`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140. `paquebot` and
-`satlink` run in dev and are **not** probed yet, so `deploy-dev.yml` leaves them out of its
-reports (`UNPROBED_IN_DEV`). SERV-587 adds them.
+`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140, and `paquebot`
+and `satlink` since SERV-587. A new dev service goes in `UNPROBED_IN_DEV` in
+`deploy-dev.yml` until its target is applied on the host, or its reports stay red.
 
 **"Since SERV-140" means configured, not applied.** `PROBE_TARGETS` is rendered
 into `/etc/delivery-prober/prober.env` by the `delivery_prober` role, and
 `deploy.yml` rsyncs `scripts/**` without ever running ansible — so merging a
 change to that role leaves the box probing whatever it probed before, with git
-reading done. It takes `ansible-playbook ansible/site.yml --tags
-delivery_prober` (the untagged sops `fail` pre-task is skipped on a tagged run,
-so a host without the age key can apply it by supplying
-`delivery_prober_token`). `make probe-status` shows the last run and
+reading done. It takes `ansible-playbook -i ansible/inventory.ini
+ansible/site.yml --tags delivery_prober -K` (the untagged sops `fail` pre-task is
+skipped on a tagged run, so a host without the age key can apply it by supplying
+`delivery_prober_token`). **With neither the key nor the token the run succeeds and
+changes no target:** the list shares `prober.env` with the token, and the role
+leaves that file alone when the token is empty. `make probe-status` shows the last run and
 `journalctl -u delivery-prober` reports `targets=N` on every tick, which is the
 cheapest way to tell which state the host is actually in.
 

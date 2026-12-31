@@ -36,7 +36,10 @@ delivery_prober_interval: 5min
 # and "misspelled" are indistinguishable from outside. An unknown name is a 404
 # on every run, and the wrapper treats that as a hard failure.
 #
-# The whole dev tier, as of SERV-140. This list carried switchyard alone from
+# SERV-587 added paquebot and satlink, which joined the dev tier in SERV-586 and SERV-590.
+# Both answer the same contract at `/healthz`, and both are in the inventory already.
+#
+# The other four are the whole dev tier as of SERV-140. This list carried switchyard alone from
 # SERV-111 until then: the other three sat commented out behind blockers, the
 # blockers were closed one by one in other tickets, and nothing came back here to
 # uncomment them. The cost was three of the four cells on the dev column of a
@@ -51,6 +54,12 @@ delivery_prober_interval: 5min
 #   argosy      http://127.0.0.1:18096   observed  dev
 #   lyceum      http://127.0.0.1:14005   observed  1.12.0
 #   purser      http://127.0.0.1:14006   observed  dev
+#
+# Added by SERV-587, observed by the prober itself on 2026-12-31 (`targets=6
+# changed=2 not-observed=0`), each with a full sha:
+#
+#   paquebot    http://127.0.0.1:14033   observed  dev
+#   satlink     http://127.0.0.1:14018   observed  dev
 #
 # The durable claim is the middle column: each of these answers the SWY-192
 # health contract at `/healthz`. The versions are the evidence for it and not
@@ -108,8 +117,8 @@ delivery_prober_interval: 5min
 #
 # Each one restates a `docker-compose.dev.yml` default that `DEV_ENV_FILE` can
 # override: DEV_SWITCHYARD_PORT / DEV_ARGOSY_PORT / DEV_LYCEUM_PORT /
-# DEV_PURSER_PORT (compose lines 133, 148, 192, 225; documented in
-# `.env.dev.example:109-112`). Nothing sets an override today, so every value
+# DEV_PURSER_PORT / DEV_PAQUEBOT_PORT / DEV_SATLINK_PORT (documented
+# in `.env.dev.example`). Nothing sets an override today, so every value
 # here is currently correct.
 #
 # Set one — say DEV_LYCEUM_PORT=14105 — redeploy dev, and lyceum publishes
@@ -129,6 +138,8 @@ delivery_prober_targets:
   argosy: "http://127.0.0.1:18096"
   lyceum: "http://127.0.0.1:14005"
   purser: "http://127.0.0.1:14006"
+  paquebot: "http://127.0.0.1:14033"
+  satlink: "http://127.0.0.1:14018"
 
 # ── the credential ──────────────────────────────────────────────────────────
 #

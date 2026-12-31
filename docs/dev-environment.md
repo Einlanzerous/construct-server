@@ -36,9 +36,6 @@ show the mail screens.** Paquebot has no Cloudflare Access application in dev.
 - **It has its own Postgres**, `postgres-paquebot-dev`, with no password, on an `internal`
   network that holds only the two of them and publishes no port. A role in `postgres-dev`
   would need a vault entry and a change under `db/`, which also deploys prod.
-- **Its dev deploys are not in the delivery ledger yet.** The dev prober does not watch it,
-  and a report nothing confirms stays red for ever, so `deploy-dev.yml` leaves it out
-  (`UNPROBED_IN_DEV`). SERV-587 adds it.
 
 To make the screens usable, add an Access application and a dev hostname (the four steps
 under "The dev edge").
@@ -55,8 +52,7 @@ dev, so everything but `/healthz` answers 403.
 - **Its audience is a placeholder**, `dev-only-no-access-application`, which no token can
   match. `check-edge-auth.sh` allows that exact value, in dev, on a service no router
   reaches. Never put prod's audience there: a prod token would then open dev.
-- **It has its own Postgres**, in the same shape as Paquebot's, and stays out of the ledger
-  for the same reason.
+- **It has its own Postgres**, in the same shape as Paquebot's.
 
 ## Isolation — what makes dev unable to touch prod
 
@@ -76,8 +72,6 @@ Five properties, each asserted by `make dev-verify-isolation` rather than assume
    is attached to it, because the regression worth catching is a **prod**
    container reaching into dev. A dev-side check cannot see that: the offending
    container is not in the dev project, so it falls outside the filter.
-   *Not covered yet:* the private database networks of Paquebot and Satlink. Nothing
-   asserts that only the service is attached to its own (SERV-594).
 5. **Prod's edge does not answer from the dev network.** Properties 1 and 4 are
    about *attachment*; this one runs the original exploit — a spoofed `Host` at
    prod's internal entrypoint — from a throwaway container on `construct_dev_net`

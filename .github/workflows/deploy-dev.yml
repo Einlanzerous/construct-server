@@ -507,12 +507,13 @@ jobs:
           # axis, so dev's `switchyard-dev` container is prod's `switchyard` service
           # seen in a second environment. The suffix is a compose-project artefact.
           LEDGER_NAME_STRIP_SUFFIX: -dev
-          # Services Switchyard tracks and the dev prober does NOT watch yet (SERV-586).
-          # delivery-reportable.sh would report them, because the inventory knows them from
-          # prod, and a report nothing observes is a red "claimed, not confirmed" row for
-          # ever. SERV-587 gives the prober the targets and empties this list; the prober
-          # must be applied on the host FIRST.
-          UNPROBED_IN_DEV: paquebot satlink
+          # Services Switchyard tracks and the dev prober does NOT watch (SERV-586), space
+          # separated. Empty since SERV-587: every dev service has a prober target. Put a new
+          # dev service here until its target in ansible/roles/delivery_prober is applied on
+          # the host. delivery-reportable.sh would report it, because the inventory knows it
+          # from prod, and a report nothing observes is a red "claimed, not confirmed" row
+          # for ever.
+          UNPROBED_IN_DEV: ""
           DISPATCH_IMAGE: ${{ github.event.client_payload.image }}
           DISPATCH_VERSION: ${{ github.event.client_payload.version }}
         run: |
@@ -563,7 +564,7 @@ jobs:
           reportable() {
             ./scripts/delivery-reportable.sh "$@" | awk -F= -v skip="$UNPROBED_IN_DEV" '
               BEGIN { n = split(skip, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1 }
-              $1 in s { print "skip: " $1 " is not probed in dev yet (SERV-587)" > "/dev/stderr"; next }
+              $1 in s { print "skip: " $1 " is not probed in dev yet (UNPROBED_IN_DEV)" > "/dev/stderr"; next }
               { print }'
           }
 
