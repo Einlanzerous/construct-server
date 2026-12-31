@@ -375,12 +375,14 @@ matches_any_pattern() {
 
 ANY_DUMP_FAILED=0
 FAILED_DATABASES=()
+declare -A TABLE_DUMP_BYTES=()
 
-# exclude_table_data_entries <label> — backup.conf's BACKUP_EXCLUDE_TABLE_DATA_<LABEL>
-# (PAQ-18), one "database:schema.table" per line; nothing when the array is not set.
-exclude_table_data_entries() {
+# table_entries <setting> <label> — backup.conf's <setting>_<LABEL>, one
+# "database:schema.table" per line; nothing when the array is not set. The settings are
+# BACKUP_EXCLUDE_TABLE_DATA (PAQ-18) and BACKUP_TABLE_DUMPS (SERV-499).
+table_entries() {
   local var
-  var="BACKUP_EXCLUDE_TABLE_DATA_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  var="$1_$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"
   declare -p "$var" >/dev/null 2>&1 || return 0
   local -n entries="$var"
   print_lines "${entries[@]}"
@@ -389,19 +391,21 @@ exclude_table_data_entries() {
 # The entries end up in a shell string run inside the container, and pg_dump reads them as
 # patterns, so anything but plain names is refused before any dump. A database that the
 # cluster's floor does not name is refused too: a typo there would quietly dump the rows
-# this setting exists to keep out.
-preflight_exclude_table_data() {
-  local pair label entry
+# one setting exists to keep out, or skip the dump the other exists to take.
+preflight_table_entries() {
+  local pair label entry setting
   for pair in "${BACKUP_CLUSTERS[@]}"; do
     label="${pair##*:}"
     local -n known="BACKUP_MUST_DUMP_$(printf '%s' "$label" | tr '[:lower:]' '[:upper:]')"
-    while IFS= read -r entry; do
-      [ -z "$entry" ] && continue
-      [[ "$entry" =~ ^[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*[.][a-z_][a-z0-9_]*$ ]] \
-        || die "$label: BACKUP_EXCLUDE_TABLE_DATA entry '$entry' is not database:schema.table"
-      printf '%s\n' "${known[@]}" | grep -qxF "${entry%%:*}" \
-        || die "$label: BACKUP_EXCLUDE_TABLE_DATA entry '$entry' names a database that is not in its must-dump floor"
-    done < <(exclude_table_data_entries "$label")
+    for setting in BACKUP_EXCLUDE_TABLE_DATA BACKUP_TABLE_DUMPS; do
+      while IFS= read -r entry; do
+        [ -z "$entry" ] && continue
+        [[ "$entry" =~ ^[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*[.][a-z_][a-z0-9_]*$ ]] \
+          || die "$label: $setting entry '$entry' is not database:schema.table"
+        printf '%s\n' "${known[@]}" | grep -xF "${entry%%:*}" >/dev/null \
+          || die "$label: $setting entry '$entry' names a database that is not in its must-dump floor"
+      done < <(table_entries "$setting" "$label")
+    done
   done
 }
 
@@ -411,7 +415,44 @@ exclude_table_data_flags() {
   local entry
   while IFS= read -r entry; do
     if [ "${entry%%:*}" = "$2" ]; then printf ' --exclude-table-data=%s' "${entry#*:}"; fi
-  done < <(exclude_table_data_entries "$1")
+  done < <(table_entries BACKUP_EXCLUDE_TABLE_DATA "$1")
+}
+
+# dump_tables <container> <label> <admin_user> <dumped database...> — the BACKUP_TABLE_DUMPS
+# of this cluster, into the same staging directory as the databases. A database missing
+# from the cluster is already reported by the floor. state.json keeps the last good dump's
+# time and size through a bad night, so backup-status.sh shows how old it is.
+dump_tables() {
+  local container="$1" label="$2" admin_user="$3"; shift 3
+  local entry db table out key
+  while IFS= read -r entry; do
+    [ -z "$entry" ] && continue
+    db="${entry%%:*}"; table="${entry#*:}"; key="$label:$entry"
+    out="$STAGING_DIR/$label/$db.$table.dump"
+    state_update ".table_dumps[\"$key\"] = ({last_success_at: null, bytes: null} + (.table_dumps[\"$key\"] // {}) + {last_attempt_at: \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"})"
+    print_lines "$@" | grep -xF "$db" >/dev/null || continue
+    if docker exec "$container" sh -c "timeout ${BACKUP_PG_DUMP_TIMEOUT_SEC} pg_dump -Fc -Z0 --data-only --table=${table} -U ${admin_user} -d '$db'" >"$out" \
+       && [ -s "$out" ]; then
+      TABLE_DUMP_BYTES["$key"]="$(stat -c %s "$out")"
+      err "$label: dumped table '$table' of '$db' on its own (${TABLE_DUMP_BYTES[$key]} bytes)"
+    else
+      err "$label: FAILED to dump table '$table' of '$db' on its own"
+      rm -f "$out"
+      ANY_DUMP_FAILED=1
+      FAILED_DATABASES+=("$key")
+    fi
+  done < <(table_entries BACKUP_TABLE_DUMPS "$label")
+}
+
+# record_table_dumps <label> — called once the hub holds this cluster's snapshot: a dump
+# that only ever reached staging is not a backup.
+record_table_dumps() {
+  local entry key
+  while IFS= read -r entry; do
+    key="$1:$entry"
+    [ -n "${TABLE_DUMP_BYTES[$key]:-}" ] || continue
+    state_update ".table_dumps[\"$key\"] += {last_success_at: \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", bytes: ${TABLE_DUMP_BYTES[$key]}}"
+  done < <(table_entries BACKUP_TABLE_DUMPS "$1")
 }
 
 # dump_cluster <container> <label>
@@ -504,6 +545,8 @@ dump_cluster() {
       FAILED_DATABASES+=("$label:$n")
     fi
   done
+
+  dump_tables "$container" "$label" "$admin_user" "${dumped[@]}"
 
   local globals_out="$cluster_dir/globals.sql"
   if ! docker exec "$container" sh -c "timeout ${BACKUP_PG_DUMP_TIMEOUT_SEC} pg_dumpall --globals-only -U ${admin_user}" >"$globals_out" \
@@ -1050,7 +1093,7 @@ cmd_run() {
 
   preflight_dest_bounds
   preflight_volumes
-  preflight_exclude_table_data
+  preflight_table_entries
   preflight_static
 
   # The lock is taken BEFORE anything that touches state.json or staging —
@@ -1097,6 +1140,7 @@ cmd_run() {
     container="${entry%%:*}"; label="${entry#*:}"
     dump_cluster "$container" "$label"
     hub_backup_cluster "$label"
+    record_table_dumps "$label"
   done
 
   # After the whole cluster loop — see the volumes section for why.

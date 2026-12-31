@@ -36,6 +36,19 @@ printf 'hub.last_readdata_at:   %s (cursor %s/12)\n' \
   "$(never "$(jq -r '.hub.last_readdata_at' "$STATE_FILE")")" \
   "$(jq -r '.hub.read_data_cursor' "$STATE_FILE")"
 
+# Tables with a dump of their own (SERV-499). The time is the last GOOD dump's, so a
+# failing one shows its age growing.
+echo
+echo "table dumps:"
+if [ "$(jq -r '(.table_dumps // {}) | length' "$STATE_FILE")" -eq 0 ]; then
+  echo "  (none yet)"
+else
+  jq -r '.table_dumps | to_entries[] | "  \(.key): " + (
+    if .value.last_success_at == null then "never"
+    else "age=\(((now - (.value.last_success_at | fromdateiso8601)) / 3600) | floor)h size=\(.value.bytes) bytes last_success=\(.value.last_success_at)" end
+    ) + " last_attempt=\(.value.last_attempt_at)"' "$STATE_FILE"
+fi
+
 echo
 echo "destinations:"
 if [ "$(jq -r '.destinations | length' "$STATE_FILE")" -eq 0 ]; then

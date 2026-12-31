@@ -1156,5 +1156,67 @@ assert_eq "the tables without rows" \
   "$(. "$REAL_CONF"; printf '%s ' "${BACKUP_EXCLUDE_TABLE_DATA_PAQUEBOT[@]#paquebot:public.}")" \
   "messages attachments folders calendars events sync_state credentials "
 
+# run_status — the real backup-status.sh on the scenario's state.json; systemctl is stubbed.
+run_status() {
+  mkdir -p "$SCRATCH/bin"; printf '#!/bin/sh\n' >"$SCRATCH/bin/systemctl"; chmod +x "$SCRATCH/bin/systemctl"
+  PATH="$SCRATCH/bin:$PATH" BACKUP_STATE_DIR="$STATE_DIR" "$SCRIPT_DIR/backup-status.sh"
+}
+
+head_ "T51: a listed table gets its own dump, and backup-status lists its age and size"
+scenario_setup
+write_conf_two_clusters
+echo 'BACKUP_TABLE_DUMPS_BETA=("b1:public.keep")' >>"$CONF"
+mock_log_on
+export MOCK_DB_LIST=$'a1\na2\nb1\nb2'
+rc=0; run_backup || rc=$?
+assert_status "run succeeds" 0 "$rc"
+assert_eq "one data-only dump, of beta's b1" \
+  "$(mock_count "dump mockpg2 timeout 30 pg_dump -Fc -Z0 --data-only --table=public.keep -U postgres -d 'b1'")" "1"
+assert_eq "no other data-only dump" "$(mock_count '--data-only')" "1"
+assert_eq "every database still dumped whole" "$(($(mock_count 'pg_dump -Fc') - 1))" "8"
+[ "$(grep -n -F -- '--data-only' "$SCRATCH/mock.log" | cut -d: -f1)" -lt "$(grep -n -F 'run backup hub tag=beta' "$SCRATCH/mock.log" | cut -d: -f1)" ] \
+  && ok "taken before the cluster's snapshot, so the hub gets it" || bad "taken before the cluster's snapshot, so the hub gets it"
+KEEP='.table_dumps["beta:b1:public.keep"]'
+assert_eq "state records its size" "$(state_get "$KEEP.bytes")" "22"
+line="$(run_status | grep -F 'beta:b1:public.keep' || true)"
+case "$line" in *"age=0h size=22 bytes"*) ok "backup-status lists it" ;; *) bad "backup-status lists it (got: $line)" ;; esac
+
+head_ "T52: a table dump that does not come out fails the run, and the last good one keeps its age"
+jq "$KEEP.last_success_at = (now - 180000 | todateiso8601)" "$STATE_DIR/state.json" >"$SCRATCH/s" && cp "$SCRATCH/s" "$STATE_DIR/state.json"
+export MOCK_FAIL_TABLE_DUMP=1
+rc=0; run_backup || rc=$?
+assert_status "run fails" 1 "$rc"
+grep -q "failed to dump: beta:b1:public.keep" "$SCRATCH/log" && ok "the last line names the table" || bad "the last line names the table"
+line="$(run_status | grep -F 'beta:b1:public.keep' || true)"
+case "$line" in *"age=50h size=22 bytes"*) ok "backup-status shows the last good dump, 50h old" ;; *) bad "backup-status shows the last good dump, 50h old (got: $line)" ;; esac
+unset MOCK_FAIL_TABLE_DUMP
+jq "$KEEP.last_success_at = null" "$STATE_DIR/state.json" >"$SCRATCH/s" && cp "$SCRATCH/s" "$STATE_DIR/state.json"
+export MOCK_HUB_BACKUP_FAIL=1
+rc=0; run_backup || rc=$?
+assert_status "hub failure: run fails" 1 "$rc"
+assert_eq "hub failure: the dump is not recorded as a backup" "$(state_get "$KEEP.last_success_at")" "null"
+run_status | grep -F 'beta:b1:public.keep: never' >/dev/null && ok "backup-status says never" || bad "backup-status says never"
+unset MOCK_HUB_BACKUP_FAIL MOCK_DB_LIST
+mock_log_off
+scenario_teardown
+
+head_ "T53: a bad table-dump entry is refused before any dump"
+scenario_setup
+export MOCK_DB_LIST=$'alpha\nbeta\ngamma'
+for bad_entry in "alpha:keep" "alpha:public.keep; id" "alhpa:public.keep"; do
+  write_conf
+  echo "BACKUP_TABLE_DUMPS_SVC=(\"$bad_entry\")" >>"$CONF"
+  rc=0; run_backup || rc=$?
+  assert_status "'$bad_entry': refuses" 1 "$rc"
+  grep -q "BACKUP_TABLE_DUMPS entry" "$SCRATCH/log" && ok "'$bad_entry': log says why" || bad "'$bad_entry': log says why"
+  grep -q "dumped '" "$SCRATCH/log" && bad "'$bad_entry': nothing dumped first" || ok "'$bad_entry': nothing dumped first"
+done
+unset MOCK_DB_LIST
+scenario_teardown
+
+head_ "T54: the tracked backup.conf gives Alembic's triage table its own dump"
+assert_eq "triage is listed" "$(. "$REAL_CONF"; printf '%s' "${BACKUP_TABLE_DUMPS_SHARED[*]}")" "alembic:public.triage"
+assert_eq "alembic is in the floor" "$(. "$REAL_CONF"; printf '%s\n' "${BACKUP_MUST_DUMP_SHARED[@]}" | grep -cx alembic)" "1"
+
 head_ "Summary: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
