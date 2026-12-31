@@ -1980,7 +1980,12 @@ services:
     networks:
       - construct_net
     depends_on:
-      - postgres
+      # `restart: true`: when an `up` recreates postgres, compose restarts this too. The `pg`
+      # client keeps the address it first resolved, so it never finds a postgres that moved
+      # (SERV-299). Not `service_healthy`: see the healthcheck on postgres (SATL-134).
+      postgres:
+        condition: service_started
+        restart: true
     healthcheck:
       # /healthz is public and answers 503 when postgres cannot be reached; bun is in
       # the image, so no extra tools. Read the body, not just the status: below
@@ -2025,7 +2030,10 @@ services:
     networks:
       - construct_net
     depends_on:
-      - postgres
+      # As on interlock-web: `pg` does not follow a postgres that moved (SERV-299).
+      postgres:
+        condition: service_started
+        restart: true
     healthcheck:
       # The worker had no healthcheck at all until SERV-102. That is how it sat dead for
       # an hour on 2026-08-15 and was found by grepping a dependent's logs rather than
