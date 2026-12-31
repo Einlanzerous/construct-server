@@ -68,13 +68,12 @@ services:
       # empty-password guard and skips the role rather than blanking it, which is
       # the right behaviour but leaves the service unable to connect.
       #
-      # Only the four dev services are listed. The prod-only roles the shared
-      # script also tries to create (cook_book, centrifuge, authentik, interlock,
-      # amber, placard, since SERV-169 chronicle and asr, and since SERV-182
-      # chronicle_tier1) have no password
-      # here and are skipped loudly. That is correct: they are not part of the dev
-      # slice. Expect one SKIPPING line per name in every dev deploy log; the count
-      # grows whenever init-db.sh gains a prod-only role, and that is not a fault.
+      # Only the four services whose databases live here are listed (Paquebot has
+      # its own server below). The prod-only roles the shared script also tries to
+      # create (cook_book, centrifuge, authentik, interlock, amber, placard, since SERV-169
+      # chronicle and asr, and since SERV-182 chronicle_tier1) have no password here and are
+      # skipped loudly. That is correct: they are not part of the dev slice. Expect one
+      # SKIPPING line per name in every dev deploy log; the count grows whenever init-db.sh gains a prod-only role, and that is not a fault.
       - SWITCHYARD_DB_PASSWORD=${SWITCHYARD_DB_PASSWORD}
       - ARGOSY_DB_PASSWORD=${ARGOSY_DB_PASSWORD}
       - LYCEUM_DB_PASSWORD=${LYCEUM_DB_PASSWORD}
@@ -92,16 +91,16 @@ services:
 
   # --- SWITCHYARD (dev) ---
   switchyard-dev:
-    # Dev tracks HEAD on purpose (IDEA-19 step 2), which is the one place a
-    # floating tag is correct — the point of dev is to run what just merged. The
-    # SERV-88 pinning guard runs only against the prod deploy root, so this does
-    # not trip it.
+    # Dev floats on purpose (IDEA-19 step 2), the one place a floating tag is correct.
+    # For switchyard and lyceum `latest` is the last RELEASE, not main's tip; SERV-588 is
+    # the change to `dev`. The SERV-88 pinning guard runs only against the prod deploy
+    # root, so this does not trip it.
     #
     # The variable is not a change of heart about that (SERV-97). `dev-versions.env` sets
-    # every one of these to `latest`, so the default state is unchanged; what the indirection
-    # buys is a reviewable place to hold dev on an older version for an afternoon, and a
-    # vocabulary distinct from prod's `SWITCHYARD_TAG` so a misplaced prod `.env` cannot
-    # quietly pin dev to prod's versions. See that file's header.
+    # each of these to a floating tag; what the indirection buys is a
+    # reviewable place to hold dev on an older version for an afternoon, and a vocabulary
+    # distinct from prod's `SWITCHYARD_TAG` so a misplaced prod `.env` cannot quietly pin
+    # dev to prod's versions. See that file's header.
     image: ghcr.io/einlanzerous/switchyard/backend:${DEV_SWITCHYARD_TAG:-latest}
     container_name: switchyard-dev
     restart: unless-stopped
@@ -273,6 +272,76 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # --- PAQUEBOT (dev) ---
+  # Tracks `:dev`, the image Paquebot's repo pushes on every merge to main (SERV-586).
+  # IT MUST NEVER HOLD REAL MAIL. There is no PAQUEBOT_CREDENTIAL_KEY and no
+  # PAQUEBOT_MICROSOFT_CLIENT_ID, which turns all syncing off, and its database starts empty. Do not add either one here.
+  #
+  # PAQUEBOT_API_CLOSED=1 because dev has no Access application for it: every /api/
+  # request is refused. So dev proves that a build starts, migrates and answers /healthz.
+  # It does not exercise the mail UI.
+  paquebot-dev:
+    image: ghcr.io/einlanzerous/paquebot:${DEV_PAQUEBOT_TAG:-dev}
+    container_name: paquebot-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEV_PAQUEBOT_PORT:-14033}:4033"
+    environment:
+      - PAQUEBOT_PORT=4033
+      # No password: see postgres-paquebot-dev.
+      - PAQUEBOT_DATABASE_URL=host=postgres-paquebot-dev port=5432 user=paquebot dbname=paquebot sslmode=disable
+      - PAQUEBOT_API_CLOSED=1
+    depends_on:
+      postgres-paquebot-dev:
+        condition: service_healthy
+    networks:
+      - construct_dev_net
+      - paquebot_dev_db_net
+    # The same probe as prod's block: /healthz, never /readyz, which answers 503 on a
+    # database blip.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4033/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    mem_limit: 192m
+
+  # Paquebot's database is not in postgres-dev. A role there needs a password in the vault
+  # and a line in db/init-db.sh, and `db/**` also deploys PROD.
+  #
+  # `trust` means no password is asked for. That is acceptable only because of where this
+  # listens: an `internal` network whose one other member is the service that owns the data,
+  # and no published port. Do not publish a port or attach it to construct_dev_net without
+  # giving it a password first.
+  #
+  # Same image digest as prod's postgres. Bump them together, as for postgres-dev.
+  # The role and database come from `configs:` at the end of this file.
+  postgres-paquebot-dev:
+    image: postgres:16.15-alpine@sha256:44c4ee9810eff91f7eab4d822642e01115b1a9eccce4bcbdde7604752d68eac6
+    container_name: postgres-paquebot-dev
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    configs:
+      - source: paquebot_dev_db_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    volumes:
+      - postgres_paquebot_dev_data:/var/lib/postgresql/data
+    # Over TCP, not the socket: during first init the entrypoint runs a temporary server on
+    # the socket only, which must not count as healthy.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paquebot", "-d", "paquebot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - paquebot_dev_db_net
+    mem_limit: 128m
 
   # ======================= THE DEV EDGE (SERV-93) =======================
   #
@@ -506,6 +575,7 @@ volumes:
   argosy_dev_subtitles:
   argosy_dev_transcode:
   lyceum_dev_data:
+  postgres_paquebot_dev_data:
 
 networks:
   # Nothing crosses between the dev and prod projects. Created by
@@ -513,7 +583,7 @@ networks:
   #
   # An earlier revision attached prod's Traefik here as a second network so it
   # could route dev. hostnames. At the time that handed every dev container — all
-  # of them deliberately running :latest, i.e. the untested code this project
+  # of them deliberately running floating tags, i.e. the untested code this project
   # exists to exercise — an unauthenticated route into prod's HTTP tier: the
   # `internal` entrypoint listened on every interface and its routers carried no
   # auth middleware, so a container on a Traefik-attached network got HTTP 200 from
@@ -541,7 +611,7 @@ networks:
   # which on a shared network means every neighbour. Prod learned that the hard way
   # (SERV-107) — from a throwaway container on the shared network, a spoofed Host
   # returned prod Switchyard, unauthenticated. Dev is the tier where that would
-  # matter most: every service here runs `latest`, i.e. the untested code the project
+  # matter most: every service here runs a floating tag, i.e. the untested code the project
   # exists to exercise. So traefik-dev's `internal` entrypoint binds ONE address, on
   # this network, and the only other container on it is cloudflared-dev.
   #
@@ -566,3 +636,23 @@ networks:
     ipam:
       config:
         - subnet: 172.31.241.0/24
+
+  # A private network for the trust-auth database (SERV-586): the database and the service
+  # that owns it, nothing else. `internal` gives it no route off the host. A small explicit
+  # subnet, because Docker's automatic pool on this host is nearly used up; next to
+  # construct_dev_edge_net's range for legibility.
+  paquebot_dev_db_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.242.0/28
+
+# Runs once, when the database's volume is first created. Inline because a file under
+# `db/` or `config/` would trigger a PROD deploy. The service's role is an ordinary one, as
+# in prod: Paquebot refuses to start as a superuser.
+configs:
+  paquebot_dev_db_init:
+    content: |
+      CREATE ROLE paquebot WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+      CREATE DATABASE paquebot OWNER paquebot;
+      REVOKE ALL ON DATABASE paquebot FROM PUBLIC;

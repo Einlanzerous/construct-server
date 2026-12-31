@@ -243,37 +243,21 @@ the gate is what comes after.
 
 *Shipped as `deploy-dev.yml` (SERV-97), with two departures from the sentence above.*
 
-- *Dev **floats on `latest`** rather than pinning a dispatched sha. The pinning machinery
-  exists — `dev-versions.env`, a separate file with a `DEV_` prefix on every variable so a
-  misplaced prod `.env` cannot pin dev to prod's versions — but every value in it is
-  `latest`, deliberately. Dev's job is to run what just merged; a pinned dev is a second
-  prod. The file earns its place by giving a **temporary** dev pin a reviewable home, and by
-  making dev's version state answerable from git rather than from the box.*
-- *A dispatch alone would not have worked, and this is the part worth carrying forward.
-  Switchyard dispatches `image-updated` — from `release.yml`, gated on release-please
-  cutting a version. So it fires on a **release**, not on a merge; argosy, lyceum and
-  purser dispatch nothing at all. A dispatch-only workflow would have left dev moving on
-  releases while looking like it had fixed the problem. An **hourly schedule** is what
-  makes step 2 true today; the dispatch is what makes it prompt. Adding a per-merge
-  `deploy-dev` dispatch to each service repo's `publish.yml` is **SERV-108**.*
-- ***The cron cannot go away, and this document said otherwise until 2026-08-28.*** *It
-  claimed SERV-108 was "what lets the cron drop back to a backstop". A dispatch only helps
-  if a merge produced an image dev can move to, and `dev-versions.env` pins `latest` for
-  all four. Measured across the four repos:*
-
-  | repo | builds on merge? | `:latest` points at | a dispatch would |
-  |---|---|---|---|
-  | argosy | yes | main's tip | move dev — no credential to send one yet |
-  | purser | yes | main's tip, after purser#52 | move dev |
-  | lyceum | `:sha-<short>` only | the last **release** (LYCM-121) | move nothing |
-  | switchyard | **no** — gated on `release_created` | the last release | move nothing |
-
-  *For lyceum and switchyard the cron is not a backstop behind a dispatch; it is the only
-  thing that moves them, and what it moves them to is the last release. **Dev tracks
-  releases for those two and main for the other two** — a split nobody chose, since
-  LYCM-121 and SERV-108 each decided it locally in opposite directions. Resolving it is an
-  open decision on SERV-108. Until then, do not read a green `deploy-dev` run as "dev is
-  running what just merged".*
+- *Dev **floats** rather than pinning a dispatched sha. The pinning machinery exists —
+  `dev-versions.env`, a separate file with a `DEV_` prefix on every variable so a misplaced
+  prod `.env` cannot pin dev to prod's versions — but every value in it is a floating tag,
+  `latest` or `dev`, deliberately. Dev's job is to run what just merged; a pinned dev is a
+  second prod. The file earns its place by giving a **temporary** dev pin a reviewable home,
+  and by making dev's version state answerable from git rather than from the box.*
+- *A **schedule** runs beside the dispatches, every 15 minutes since SERV-586 (hourly before).
+  It catches a lost dispatch, and it is the only thing that moves argosy, which has no
+  credential to send one. What each service tracks, what moves it and why 15 minutes are in
+  `docs/dev-environment.md`, "How code gets into dev".*
+- *Paquebot joined dev in SERV-586, tracking a `dev` tag its repo pushes on every merge;
+  Satlink follows in SERV-590. **Lyceum and switchyard still track releases**, on purpose:
+  the gate page reads the version to promote from dev and needs an `X.Y.Z`. SERV-588 changes
+  that, after SERV-442 and SWY-598. Until then a green `deploy-dev` run does not mean "dev is
+  running what just merged" for those two.*
 
 *Note what actually moves dev, because it is not obvious: a floating tag is not a floating
 container. The image string never changes, so compose sees no drift and `up -d` alone is a
@@ -723,7 +707,9 @@ a container.
 
 ### What the prober can see today
 
-The whole dev tier — `switchyard`, `argosy`, `lyceum`, `purser` — since SERV-140.
+`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140. `paquebot` runs in dev
+since SERV-586 and is **not** probed yet, so `deploy-dev.yml` leaves it out of its reports
+(`UNPROBED_IN_DEV`). SERV-587 adds it.
 
 **"Since SERV-140" means configured, not applied.** `PROBE_TARGETS` is rendered
 into `/etc/delivery-prober/prober.env` by the `delivery_prober` role, and

@@ -122,7 +122,7 @@ for a service repo's release pipeline to call.
 **Automatic post-deploy triggering is deliberately not wired yet**, and the
 blocker is real rather than effort. "Which ticket does this dev deploy verify?"
 has no reliable answer today: `deploy-dev.yml` deploys *service images*, so the
-commits that matter live in the service repos, and the hourly cron moves whatever
+commits that matter live in the service repos, and the schedule moves whatever
 happened to publish since the last tick. SERV-108's dispatch payload (source repo
 + sha) is the seam that can resolve it once something populates a ticket key
 there. Guessing one would verify the wrong ticket **silently**, which is worse
@@ -174,7 +174,8 @@ probes from there — the same argument that put the delivery prober on the host
 
 Ports are the `DEV_*_PORT` variables in `docker-compose.dev.yml`
 (switchyard-dev `14002`, lyceum-dev `14005`, purser-dev `14006`, argosy-dev
-`18096`, postgres-dev `55432`).
+`18096`, paquebot-dev `14033`, postgres-dev `55432`). Paquebot refuses every `/api/`
+call in dev, so only its health and migrations can be verified there.
 
 ## Validating a change to it
 

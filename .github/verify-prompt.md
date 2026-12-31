@@ -101,6 +101,7 @@ Dev publishes on loopback, which is why this job runs on the host runner:
 | lyceum-dev | `http://127.0.0.1:14005` |
 | purser-dev | `http://127.0.0.1:14006` |
 | argosy-dev | `http://127.0.0.1:18096` |
+| paquebot-dev | `http://127.0.0.1:14033` (every `/api/` call is refused) |
 | postgres-dev | `127.0.0.1:55432` |
 
 The exact ports are `DEV_*_PORT` in `docker-compose.dev.yml` and may be
