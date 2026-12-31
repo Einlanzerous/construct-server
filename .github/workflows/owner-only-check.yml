@@ -1,25 +1,30 @@
-name: Owner-only hosts
+name: Edge config
 
 # PAQ-30: the origin half of "only the owner can sign in". check-edge-auth.sh's config checks
 # (check 13: every host on Purser's lock list is on `internal` only, behind cf-access-jwt, with a
 # bare Host rule; Paquebot publishes no port and its MCP port and database are never routed)
 # otherwise run only inside a deploy, after the merge. This runs them on the pull request, plus
-# the cases that prove the check still goes red. Narrow path filter; nothing here touches a host.
+# the cases that prove the check still goes red, for check 13 and (SERV-584) for the rest of the
+# script: check-edge-auth-test.sh ran nowhere and broke unnoticed. Narrow path filter; nothing here touches a host.
 
 on:
   push:
     paths:
       - 'scripts/check-edge-auth.sh'
+      - 'scripts/check-edge-auth-test.sh'
       - 'scripts/test/test-check-owner-only-hosts.sh'
       - 'config/traefik/**'
+      - 'config/traefik-dev/**'
       - 'docker-compose.yml'
       - 'docker-compose.dev.yml'
       - '.github/workflows/owner-only-check.yml'
   pull_request:
     paths:
       - 'scripts/check-edge-auth.sh'
+      - 'scripts/check-edge-auth-test.sh'
       - 'scripts/test/test-check-owner-only-hosts.sh'
       - 'config/traefik/**'
+      - 'config/traefik-dev/**'
       - 'docker-compose.yml'
       - 'docker-compose.dev.yml'
       - '.github/workflows/owner-only-check.yml'
@@ -40,3 +45,6 @@ jobs:
 
       - name: A wider route for an owner-only host turns the check red
         run: ./scripts/test/test-check-owner-only-hosts.sh
+
+      - name: Every other check in the script still goes red, against a stub edge
+        run: ./scripts/check-edge-auth-test.sh

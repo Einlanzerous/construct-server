@@ -46,7 +46,7 @@ run() {   # run <name> <want-exit> <needle>...
   local name="$1" want="$2"; shift 2
   local out rc missing=""
   out="$("$T/scripts/check-edge-auth.sh" --config-only 2>&1)"; rc=$?
-  for needle in "$@"; do printf '%s' "$out" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  for needle in "$@"; do [[ $out == *"$needle"* ]] || missing="$missing [$needle]"; done
   if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
   elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
   else ok "$name"; fi
