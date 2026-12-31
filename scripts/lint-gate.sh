@@ -57,7 +57,7 @@
 
 set -uo pipefail
 
-LINT_GATE_VERSION=1
+LINT_GATE_VERSION=2
 
 # Per-check and whole-run ceilings. The whole-run one matters more than it looks: the
 # hook blocks the agent's turn while it runs, so a pathological repo must not hang it.
@@ -289,20 +289,131 @@ split_segments() {
   ')
 }
 
+# ---------------------------------------------------------------------------
+# Which repository does the push target? (SERV-325)
+#
+# Not necessarily the one the session is in: the payload's `cwd` is where the Bash call
+# STARTS, and `cd <dir> && git push` or `git -C <dir> push` push somewhere else. Linting
+# `cwd` there blocks a push over another repo's findings. So the command is followed far
+# enough to know the directory, and anything that would need the shell to answer (a
+# variable, a substitution, a glob, `cd -`, a conditional or subshell `cd`) leaves it
+# unknown, which allows the push.
+# ---------------------------------------------------------------------------
+
+# Take one shell word off the front of REST into WORD. WORD_DYNAMIC=1 when its value
+# depends on something only the shell knows; `~` and `$HOME` are the two it resolves.
+REST=""
+WORD=""
+WORD_DYNAMIC=0
+next_word() {
+  local chunk quote started=0
+  local re_sq="^'([^']*)'"
+  local re_dq='^"(([^"\\]|\\.)*)"'
+  local re_esc='^\\(.)'
+  local re_plain="^[^[:space:]'\"\\\\<>]+"
+  WORD=""
+  WORD_DYNAMIC=0
+  REST="${REST#"${REST%%[![:space:]]*}"}"
+  while [ -n "$REST" ]; do
+    quote=""
+    if   [[ $REST =~ $re_sq ]];    then quote=single; chunk="${BASH_REMATCH[1]}"
+    elif [[ $REST =~ $re_dq ]];    then quote=double; chunk="${BASH_REMATCH[1]}"
+    elif [[ $REST =~ $re_esc ]];   then quote=single; chunk="${BASH_REMATCH[1]}"
+    elif [[ $REST =~ $re_plain ]]; then chunk="${BASH_REMATCH[0]}"
+    else break  # whitespace, a redirection, or an unterminated quote
+    fi
+    REST="${REST:${#BASH_REMATCH[0]}}"
+
+    if [ "$quote" != single ]; then
+      case "$chunk" in
+        '$HOME'|'$HOME/'*)     chunk="$HOME${chunk#\$HOME}" ;;
+        '${HOME}'|'${HOME}/'*) chunk="$HOME${chunk#\$\{HOME\}}" ;;
+      esac
+      case "$chunk" in *'$'*|*'`'*) WORD_DYNAMIC=1 ;; esac
+    fi
+    if [ -z "$quote" ]; then
+      case "$chunk" in *'*'*|*'?'*|*'['*|*'{'*) WORD_DYNAMIC=1 ;; esac
+      if [ "$started" = 0 ]; then
+        case "$chunk" in
+          '~'|'~/'*) chunk="$HOME${chunk#\~}" ;;
+          '~'*)      WORD_DYNAMIC=1 ;;
+        esac
+      fi
+    fi
+    WORD="$WORD$chunk"
+    started=1
+  done
+  [ "$started" = 1 ]
+}
+
+# join_dir <base> — apply the directory in WORD to base. Prints nothing when the result
+# cannot be known or does not exist.
+join_dir() {
+  local base="$1" path="$WORD"
+  [ "$WORD_DYNAMIC" = 0 ] || return 0
+  case "$path" in
+    "") path="$base" ;;
+    /*) ;;
+    *)  [ -n "$base" ] || return 0; path="$base/$path" ;;
+  esac
+  [ -d "$path" ] && printf '%s' "$path"
+}
+
+# parse_git_push <base> — with REST just past the word `git`, succeed if this is a push,
+# setting PUSH_ARGS and PUSH_DIR (empty when the target is unknown).
+parse_git_push() {
+  local dir="$1" unknown=0
+  while next_word; do
+    case "$WORD" in
+      push)
+        PUSH_ARGS="${REST#"${REST%%[![:space:]]*}"}"
+        [ "$unknown" = 0 ] && PUSH_DIR="$dir"
+        return 0
+        ;;
+      -C) next_word || return 1; dir="$(join_dir "$dir")" ;;
+      -c) next_word || return 1 ;;
+      # These name the repository by other means, which we do not model.
+      --git-dir|--work-tree|--namespace) next_word || return 1; unknown=1 ;;
+      --git-dir=*|--work-tree=*|--namespace=*|--bare) unknown=1 ;;
+      -p|-P|--paginate|--no-pager|--no-replace-objects|--no-optional-locks) ;;
+      --literal-pathspecs|--exec-path=*|--config-env=*) ;;
+      *) return 1 ;;  # another subcommand
+    esac
+  done
+  return 1
+}
+
 PUSH_ARGS=""
+PUSH_DIR=""
+# find_git_push <command> <cwd>
 find_git_push() {
-  local seg
+  local seg dir="$2"
+  local re_cd='(^|[[:space:](])(cd|pushd|popd)([[:space:]]|$)'
   # The overwhelmingly common case is a Bash call with no push in it at all. Answer that
   # without spawning awk: this is what keeps the bare `Bash` matcher cheap enough to
   # leave on, and it is a plain substring test, not a command-position one, so it can
   # only ever send work to the real scan below.
-  case "$1" in *"git push"*) ;; *) return 1 ;; esac
+  case "$1" in *git*push*) ;; *) return 1 ;; esac
   split_segments "$1"
   for seg in ${SEGMENTS+"${SEGMENTS[@]}"}; do
     seg="${seg#"${seg%%[![:space:]]*}"}"   # strip leading whitespace
-    case "$seg" in
-      "git push")   PUSH_ARGS=""; return 0 ;;
-      "git push "*) PUSH_ARGS="${seg#git push }"; return 0 ;;
+    REST="$seg"
+    next_word || continue
+    case "$WORD" in
+      git) parse_git_push "$dir" && return 0 ;;
+      cd)
+        while next_word; do
+          case "$WORD" in -L|-P|-e|--) ;; *) break ;; esac
+        done
+        if [ -z "$WORD" ]; then dir="$HOME"
+        elif [ "$WORD" = - ]; then dir=""
+        else dir="$(join_dir "$dir")"
+        fi
+        ;;
+      pushd|popd) dir="" ;;
+      # A `cd` behind a keyword or a subshell may or may not move this shell.
+      \(*|\{|if|then|elif|else|while|do|\!|builtin|command)
+        [[ $seg =~ $re_cd ]] && dir="" ;;
     esac
   done
   return 1
@@ -580,12 +691,47 @@ check_node() {
   # filtering on that shape would skip the single most common finding this gate exists to
   # catch. The trade is that a genuinely broken lint setup blocks; the report shows the
   # error verbatim, so it is diagnosable rather than mysterious.
+  local nested
   for script in format:check lint; do
     has_script "$dir" "$script" || continue
-    if ! run_check "$script — $rel" "$dir" "$pm" run "$script"; then
-      record_failure "$pm run $script — $rel" "$CHECK_OUT"
+    worktree_excludes "$dir" "$script" "$pm"
+    if ! run_check "$script — $rel" "$dir" "$pm" run "$script" ${EXCLUDES+"${EXCLUDES[@]}"}; then
+      # A script we could not add an exclusion to (a compound one, say) may still walk
+      # them. Findings that name another branch's files are not this push's. Only when
+      # nothing was added: bun echoes the command, exclusion and all.
+      nested=".claude/worktrees/"
+      if [ "${#EXCLUDES[@]}" -eq 0 ] && has_worktrees "$dir" && [[ $CHECK_OUT == *"$nested"* ]]; then
+        record_skip "$pm run $script — $rel" "it walked into $nested, which is not this push"
+      else
+        record_failure "$pm run $script — $rel" "$CHECK_OUT"
+      fi
     fi
   done
+}
+
+# Claude Code keeps worktrees under `.claude/worktrees/`, inside the checkout. Discovery
+# prunes them, but `eslint .` and `prettier --check .` walk them on their own (SERV-325),
+# where another branch's files and second eslint.config break the run.
+has_worktrees() {
+  compgen -G "$1/.claude/worktrees/*/" >/dev/null 2>&1
+}
+
+# Set EXCLUDES to the arguments that keep a plain eslint or prettier script out of them.
+# Plain means one command: arguments appended to `a && b` would reach only `b`.
+EXCLUDES=()
+worktree_excludes() {
+  local dir="$1" script="$2" pm="$3" body
+  EXCLUDES=()
+  has_worktrees "$dir" || return 0
+  body="$(jq -r --arg s "$script" '.scripts[$s] // ""' "$dir/package.json" 2>/dev/null)"
+  case "$body" in *';'*|*'&'*|*'|'*|*'<'*|*'>'*|*'$'*|*'`'*|*'('*|*$'\n'*) return 0 ;; esac
+  case "$body" in
+    "eslint "*|eslint)   EXCLUDES=(--ignore-pattern '**/.claude/worktrees/**') ;;
+    "prettier "*)        EXCLUDES=('!**/.claude/worktrees/**') ;;
+    *)                   return 0 ;;
+  esac
+  # npm alone needs the separator; bun, pnpm and yarn would pass it on to the script.
+  [ "$pm" != npm ] || EXCLUDES=(-- "${EXCLUDES[@]}")
 }
 
 check_dart() {
@@ -710,7 +856,9 @@ main() {
       command="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null)"
       cwd="$(printf '%s' "$payload" | jq -r '.cwd // ""' 2>/dev/null)"
       [ -n "$cwd" ] || cwd="$PWD"
-      find_git_push "$command" || allow
+      find_git_push "$command" "$cwd" || allow
+      [ -n "$PUSH_DIR" ] || allow "lint-gate: cannot tell which repository is being pushed"
+      cwd="$PUSH_DIR"
       ;;
     *) echo "usage: lint-gate.sh [--check|--explain [dir]|--version]" >&2; exit 2 ;;
   esac

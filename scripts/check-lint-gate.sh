@@ -267,6 +267,83 @@ git push origin main
 expect deny "$TMP/dirty" 'git commit -m "line one
 line two" && git push'
 
+# --------------------------------------------------------------------------
+# Which repository (SERV-325). The session sits in one repo and pushes another, so the
+# payload's cwd is the wrong answer: it blocked a clean push over a neighbour's findings,
+# and let a dirty one through.
+# --------------------------------------------------------------------------
+echo "lint-gate: the repository being pushed, not the session's"
+D="$TMP/dirty" C="$TMP/clean"
+mkdir -p "$D/sub"
+expect allow "$D" "git -C $C push"
+expect allow "$D" "cd $C && git push"
+expect allow "$D" "cd $C && git add -A && git commit -m x && git push -u origin HEAD"
+expect allow "$D" "cd \"$C\"; git push"
+expect allow "$D" "git -C ../clean push"
+expect deny  "$C" "git -C $D push"
+expect deny  "$C" "git -C '$D' push origin main"
+expect deny  "$C" "git -C $TMP -C dirty push"
+expect deny  "$C" "git -c core.pager=cat -C $D push"
+expect deny  "$C" "cd $D && git push"
+expect deny  "$C" "cd $TMP && cd dirty/sub && git push"
+expect deny  "$C" "cd $D 2>&1 && git push"
+expect deny  "$D" "git -C $C status && git push"
+# The exemptions are judged against the target too.
+expect allow "$C" "git -C $D push origin v1.0.0"
+HOME="$TMP" expect deny "$C" 'cd ~/dirty && git push'
+HOME="$TMP" expect deny "$C" 'git -C "$HOME/dirty" push'
+
+# A target the gate cannot work out allows, even from a dirty cwd.
+echo "lint-gate: unknown target is allowed"
+expect allow "$D" 'git -C "$WT" push'
+expect allow "$D" 'cd "$WT" && git push'
+expect allow "$D" 'cd $(git rev-parse --show-toplevel) && git push'
+expect allow "$D" "cd - && git push"
+expect allow "$D" "cd $TMP/nowhere || true; git push"
+expect allow "$D" "(cd $C && make) && git push"
+expect allow "$D" "if true; then cd $C; fi; git push"
+expect allow "$D" "pushd $C && git push"
+expect allow "$D" "git --git-dir=$C/.git push"
+# …until an absolute path settles it again.
+expect deny  "$C" "cd \"\$WT\"; git -C $D push"
+
+# --------------------------------------------------------------------------
+# A worktree under <repo>/.claude/worktrees/ must not change the answer for <repo>
+# (SERV-325). The stand-in eslint does what the real one does: walks the tree unless
+# told not to, and fails on what it finds there.
+# --------------------------------------------------------------------------
+echo "lint-gate: nested worktrees"
+if command -v bun >/dev/null 2>&1 || command -v npm >/dev/null 2>&1; then
+  mknode() {
+    local d="$1" script="$2"
+    mkdir -p "$d/node_modules/.bin" "$d/src"
+    git -C "$d" init -q -b main
+    cat > "$d/node_modules/.bin/eslint" <<'SH'
+#!/bin/sh
+skip=./none
+case "$*" in *'--ignore-pattern **/.claude/worktrees/**'*) skip=./.claude ;; esac
+found=$(grep -rl BROKEN . --include='*.js' --exclude-dir=node_modules | grep -v "^$skip/")
+[ -z "$found" ] && exit 0
+printf '%s\n' "$found" | sed "s|^\.|$PWD|"
+exit 1
+SH
+    chmod +x "$d/node_modules/.bin/eslint"
+    jq -n --arg s "$script" '{name:"f",scripts:{lint:$s}}' > "$d/package.json"
+    mkdir -p "$d/.claude/worktrees/agent-a/src"
+    echo 'BROKEN' > "$d/.claude/worktrees/agent-a/src/x.js"
+  }
+  mknode "$TMP/nest" "eslint ."
+  expect allow "$TMP/nest" "git push"
+  echo 'BROKEN' > "$TMP/nest/src/own.js"
+  got="$(decision "$TMP/nest" "git push")"
+  [ "$got" = deny ] && ok "deny  <- the repo's own finding, beside a worktree" \
+                    || bad "own finding beside a worktree" "expected deny, got $got"
+  mknode "$TMP/compound" "eslint . && true"
+  expect allow "$TMP/compound" "git push"
+else
+  skip "nested worktrees" "neither bun nor npm is on PATH"
+fi
+
 echo "lint-gate: the gate answers fast enough to leave on"
 start=$(date +%s%N)
 decision "$TMP/clean" "ls" >/dev/null
