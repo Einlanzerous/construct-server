@@ -12,10 +12,16 @@ gateway-isolated `paquebot_db_net`. `db/init-paquebot-db.sh` provisions it on fi
 only; rotation order is in that script's header. The backup is described under "Tables
 dumped without their rows" in `docs/backups.md`.
 
-Nothing reaches the app from outside yet. It has no router, hostname, published port or
-Access application, and `PAQUEBOT_API_CLOSED=1` makes it refuse every `/api/` request.
-`CF_ACCESS_AUD` replaces that setting in the change that adds the router, never before.
-The MCP listener (4034) is off until PAQ-20 sets `PAQUEBOT_MCP_PORT` and
+Paquebot has one public route (PAQ-30): `paquebot.zerogravity.industries`, through the tunnel
+and Traefik's `internal` entrypoint, behind the reusable `Self-Only` Access policy and
+`cf-access-jwt`. Purser made the Access application, tunnel route and DNS record, and refuses
+to open the host to anyone else (`PURSER_OWNER_ONLY_HOSTS`; "Reusable Access policies" in
+`docs/zerogravity-edge.md`). The app verifies the assertion itself (`CF_ACCESS_TEAM_DOMAIN`,
+`CF_ACCESS_AUD`, which replaced `PAQUEBOT_API_CLOSED`: the two cannot be combined) and admits
+only `PAQUEBOT_OWNER_EMAILS`. It has no `-direct` host, `public` router or published port, and
+`check-edge-auth.sh` fails if a router (under any hostname or service name) or a published port
+widens that. It reads routers and compose only: that the Access application has just the
+`Self-Only` policy, with no Bypass or service-auth policy, is what `purser access` shows. The MCP listener (4034) is off until PAQ-20 sets `PAQUEBOT_MCP_PORT` and
 `PAQUEBOT_CF_ACCESS_GATEWAY_AUD` together, and it is for the gateway over `construct_net`
 only: never a router or a published port.
 
