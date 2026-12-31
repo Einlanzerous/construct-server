@@ -55,6 +55,12 @@ delivery_prober_interval: 5min
 #   lyceum      http://127.0.0.1:14005   observed  1.12.0
 #   purser      http://127.0.0.1:14006   observed  dev
 #
+# Added by SERV-587, observed by the prober itself on 2026-12-31 (`targets=6
+# changed=2 not-observed=0`), each with a full sha:
+#
+#   paquebot    http://127.0.0.1:14033   observed  dev
+#   satlink     http://127.0.0.1:14018   observed  dev
+#
 # The durable claim is the middle column: each of these answers the SWY-192
 # health contract at `/healthz`. The versions are the evidence for it and not
 # the claim — `deploy-dev.yml` pulls `latest` on a schedule, so a `dev` build's
