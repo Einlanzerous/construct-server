@@ -3228,8 +3228,8 @@ services:
   # PAQUEBOT_CF_ACCESS_GATEWAY_AUD are both left out, and PAQ-20 adds them together (one
   # alone refuses to boot). That port never gets a router or a published port.
   #
-  # PAQUEBOT_MICROSOFT_CLIENT_ID is left out too: only `paquebot account add` reads it,
-  # and PAQ-19 connects the first mailbox.
+  # PAQUEBOT_MICROSOFT_CLIENT_ID connects nothing by itself: a mailbox is added when its owner
+  # signs in with `docker exec -it paquebot paquebot account add <name>` (PAQ-19).
   #
   # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in
   # the delivery ledger from the deploy root, never with --allow-no-version:
@@ -3247,6 +3247,9 @@ services:
       # Keyword/value with the password single-quoted, as alembic and genzo: no character
       # in it needs URL-escaping.
       - PAQUEBOT_DATABASE_URL=host=postgres-paquebot port=5432 user=paquebot password='${PAQUEBOT_DB_PASSWORD}' dbname=paquebot sslmode=disable
+      # The Microsoft app registration's Application (client) ID, for mailbox sign-ins and the
+      # sync. A public identifier: this kind of app has no secret.
+      - PAQUEBOT_MICROSOFT_CLIENT_ID=df8a0e5d-22b6-4b5d-bfa1-401d57266606
       # The owner allowlist: an email address, so it comes from the vault.
       - PAQUEBOT_OWNER_EMAILS=${PAQUEBOT_OWNER_EMAILS}
       # Seals the mailbox sign-ins. Losing or changing it means signing in to every
