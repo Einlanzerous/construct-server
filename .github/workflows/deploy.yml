@@ -873,7 +873,8 @@ jobs:
           # Every assertion in the deploy counts. A stack that came up broken did not
           # succeed, and neither did one that left the origin serving unauthenticated
           # requests (SERV-106), nor one that left chronicle_tier1 holding more than the
-          # tier boundary allows (SERV-183) — a deploy that goes red in the Actions tab
+          # tier boundary allows (SERV-183), nor one whose Plimsoll model sandbox is not
+          # isolated (SERV-471) — a deploy that goes red in the Actions tab
           # must not go green in the ledger. Each gate is named here by id so that
           # reordering one, or giving it continue-on-error, cannot turn its failure into
           # a green row by adjacency.
@@ -881,7 +882,8 @@ jobs:
           if [ "${{ steps.deploy.outcome }}" != "success" ] \
             || [ "${{ steps.healthy.outcome }}" != "success" ] \
             || [ "${{ steps.edge-auth.outcome }}" != "success" ] \
-            || [ "${{ steps.tier1-audit.outcome }}" != "success" ]; then
+            || [ "${{ steps.tier1-audit.outcome }}" != "success" ] \
+            || [ "${{ steps.plimsoll-isolation.outcome }}" != "success" ]; then
             status=failed
           elif [ "${DELIVERY_KIND:-}" = "rollback" ]; then
             # A successful rollback is not a plain success. The matrix renders a
