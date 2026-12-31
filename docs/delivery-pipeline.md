@@ -707,9 +707,9 @@ a container.
 
 ### What the prober can see today
 
-`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140. `paquebot` and
-`satlink` run in dev and are **not** probed yet, so `deploy-dev.yml` leaves them out of its
-reports (`UNPROBED_IN_DEV`). SERV-587 adds them.
+`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140, and `paquebot`
+and `satlink` since SERV-587. A new dev service goes in `UNPROBED_IN_DEV` in
+`deploy-dev.yml` until its target is applied on the host, or its reports stay red.
 
 **"Since SERV-140" means configured, not applied.** `PROBE_TARGETS` is rendered
 into `/etc/delivery-prober/prober.env` by the `delivery_prober` role, and
