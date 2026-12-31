@@ -76,8 +76,8 @@ Five properties, each asserted by `make dev-verify-isolation` rather than assume
    is attached to it, because the regression worth catching is a **prod**
    container reaching into dev. A dev-side check cannot see that: the offending
    container is not in the dev project, so it falls outside the filter.
-   *Not covered yet:* the private database network that Paquebot's dev Postgres sits on.
-   Nothing asserts that only Paquebot is attached to it (SERV-594).
+   *Not covered yet:* the private database networks of Paquebot and Satlink. Nothing
+   asserts that only the service is attached to its own (SERV-594).
 5. **Prod's edge does not answer from the dev network.** Properties 1 and 4 are
    about *attachment*; this one runs the original exploit — a spoofed `Host` at
    prod's internal entrypoint — from a throwaway container on `construct_dev_net`
