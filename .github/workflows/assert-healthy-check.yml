@@ -1,0 +1,32 @@
+name: Assert-healthy check
+
+# SERV-298: scripts/assert-healthy.sh, the post-deploy gate, against a scripted docker and a
+# virtual clock. Needs no daemon and touches no host.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy.sh'
+      - '.github/workflows/assert-healthy-check.yml'
+  pull_request:
+    paths:
+      - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy.sh'
+      - '.github/workflows/assert-healthy-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Passes a healthy stack and still fails a broken one
+        run: ./scripts/test/test-assert-healthy.sh

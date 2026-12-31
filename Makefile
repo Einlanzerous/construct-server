@@ -145,6 +145,12 @@ drift-check:
 health-check:
 	DEPLOY_ROOT=$(DEPLOY_ROOT) ./scripts/assert-healthy.sh $(svc)
 
+# assert-healthy.sh against a scripted docker and a virtual clock: that it passes a healthy
+# stack and still goes red over a broken one. Needs no daemon.
+# Usage: make assert-healthy-test
+assert-healthy-test:
+	@./scripts/test/test-assert-healthy.sh
+
 # SATL-130: fail on a container that has neither a Docker health state nor a
 # `construct.unprobed: "<reason>"` label, over the construct-server, construct-server-dev
 # and argosy-acquisition projects, stopped containers included. Read-only. Exit 1 names the

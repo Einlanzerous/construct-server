@@ -144,9 +144,11 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
 - **Third-party images are pinned by digest** (`repo:tag@sha256:…`). A tag is not a pin.
   The three watchtower opt-ins (dozzle, datadog, watchtower) stay floating.
   Watchtower is opt-in and rolls no first-party image; adding a service does not opt it in.
-- **`postgres` is pinned by digest and recreating it breaks the Node services**
-  (switchyard, interlock-worker keep the old IP). Recover with `make force-recreate
-  svc=<svc>`; expect to after bumping the pin.
+- **`postgres` is pinned by digest, and a client on the `pg` library does not survive it
+  moving address** (interlock-web, interlock-worker). Both carry `restart: true` on their
+  `postgres` dependency, so an `up` that recreates postgres restarts them. `--no-deps` skips
+  that: after `make force-recreate svc=postgres`, force-recreate them too. A new service on
+  `pg` needs the same line. `docs/image-pins.md`.
 - **A promote or rollback pulls only what it repointed** (`scripts/deploy-scope.sh`; it
   refuses rather than guesses, and every refusal falls back to the full pull). Every other
   deploy pulls the whole stack. After a failed or cancelled deploy, a later scoped promote
@@ -264,6 +266,7 @@ configures still come up". Per-check notes (when, why, failure modes):
   pinned toolchain (what CI does); `cd pkg/cfaccess && go test ./...` is the fast loop.
 - `./scripts/check-compose-drift.sh [service]` after any mount or env change.
 - `make health-check` / `make dev-health-check` (`assert-healthy.sh`); also a deploy gate.
+- `make assert-healthy-test` after touching `scripts/assert-healthy.sh`: it must still go red.
 - `make assert-tokens` / `make dev-assert-tokens` after anything that changes the rendered
   environment; both deploys gate on it.
 - `make assert-env-keys` / `make dev-assert-env-keys` (`vault=1` to ask the vault) after a
