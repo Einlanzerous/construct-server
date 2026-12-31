@@ -42,7 +42,7 @@ version skew is structurally impossible (a cluster is a config entry, so more ca
 | Cluster | Container | Admin role | Notes |
 |---|---|---|---|
 | `shared` | `postgres` | `postgres` (default) | This stack's own cluster — 15 real service databases plus scratch/test copies. |
-| `private` | `postgres-private` | `private_admin` | Off `construct_net`, no published port (PLIM-8). The job uses `docker exec`, so it needs neither a route nor a new credential. Floor: `plimsoll`, `postgres`. `freeboard` (FRBD-71) is dumped by enumeration once it exists, and joins the floor with Freeboard's service. |
+| `private` | `postgres-private` | `private_admin` | Off `construct_net`, no published port (PLIM-8). The job uses `docker exec`, so it needs neither a route nor a new credential. Floor: `freeboard`, `plimsoll`, `postgres`. |
 | `paquebot` | `postgres-paquebot` | `paquebot_admin` | Paquebot's own (PAQ-18), on `paquebot_db_net` only. Dumped **without** the mail copy or the mailbox sign-ins, see below. Floor: `paquebot`, `postgres`. |
 
 > **`argosy` is no longer a separate cluster** (SERV-245). The standalone

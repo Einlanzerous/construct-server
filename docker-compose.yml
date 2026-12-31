@@ -550,10 +550,10 @@ services:
   #
   # This keeps other services out, not the host: anything with the docker socket
   # can still exec in. It holds one database and role each for plimsoll and freeboard
-  # (FRBD-71); neither role can connect to the other's. Freeboard's own service is not
-  # here yet. Only plimsoll depends_on it, and that service is Go, so it
-  # re-resolves after a recreate. Use `make recreate`, whose --no-deps stops a change
-  # aimed at plimsoll from reaching this container.
+  # (FRBD-71); neither role can connect to the other's. Only those two services
+  # depend on it, and both are Go, so they re-resolve after a recreate. Use
+  # `make recreate`, whose --no-deps stops a change aimed at either from reaching this
+  # container.
   #
   # The log settings are the point of the `command`. log_statement=none alone does
   # not stop Postgres logging a failed statement's text, its DETAIL (`Key (x)=(y)`)
@@ -611,7 +611,8 @@ services:
   #
   # construct_net is here for the delivery matrix, which probes by container name,
   # and because a port can't be published from an internal network alone. The
-  # database stays off construct_net: only this service shares private_db_net with it.
+  # database stays off construct_net: only this service and freeboard share private_db_net
+  # with it.
   #
   # Migrations run at boot. A bad one stops the boot and rolls back.
   plimsoll:
@@ -1866,7 +1867,7 @@ services:
       - PURSER_CF_ACCESS_MEMBERS_DOMAIN=${PURSER_CF_ACCESS_MEMBERS_DOMAIN:-}
       # The lock list: hostnames Purser never opens and creates only as owner-only. Taking
       # one off is a reviewed PR here, never an override for one run.
-      - PURSER_OWNER_ONLY_HOSTS=heitan.zerogravity.industries,sextant.zerogravity.industries,plimsoll.zerogravity.industries,alembic.zerogravity.industries,arcus.zerogravity.industries,paquebot.zerogravity.industries
+      - PURSER_OWNER_ONLY_HOSTS=heitan.zerogravity.industries,sextant.zerogravity.industries,plimsoll.zerogravity.industries,alembic.zerogravity.industries,arcus.zerogravity.industries,freeboard.zerogravity.industries,paquebot.zerogravity.industries
       - PURSER_CF_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
       # Service spin-up coordinates (PRSR-22). Unread until those connectors
       # exist; carried now so the env plumbing lands once (PRSR-11). Unset
@@ -3287,6 +3288,69 @@ services:
     stop_grace_period: 30s
     logging: *journald-logging
 
+  # --- FREEBOARD (household finances; port 4032) — FRBD-29 ---
+  # One static Go binary with a Vue app embedded. Read-only by design: it moves no money and
+  # holds no credential that could. It migrates its database at boot, after refusing to serve
+  # if its role is a superuser, has cluster attributes, belongs to another role or was granted
+  # anything in another database.
+  #
+  # ONE route: freeboard.zerogravity.industries through the tunnel and Traefik's `internal`
+  # entrypoint with cf-access-jwt and access logging off (routers.yml `freeboard`). Owner only:
+  # the Access application has the reusable Self-Only policy, the app verifies the assertion
+  # again itself, and only the owner's address (FREEBOARD_OWNER_EMAILS) is admitted. The
+  # hostname is on Purser's lock list (PURSER_OWNER_ONLY_HOSTS). No `public` router, no
+  # `-direct` host, no `ports:`, not even on loopback, because every /api/ request needs an
+  # Access assertion and one from the box has none. check-edge-auth.sh fails if a router or a
+  # published port widens it. The Access policies are what `purser access` shows.
+  #
+  # Off, each by leaving its variables out: the agents' MCP listener (FREEBOARD_MCP_PORT and
+  # FREEBOARD_CF_ACCESS_GATEWAY_AUD, one alone refuses to boot; never a router or a published
+  # port), the model behind Ask (FREEBOARD_ASK_URL), and real accounts (SimpleFIN, FRBD-28).
+  #
+  # Its database is in postgres-private (FRBD-71).
+  #
+  # AFTER THE FIRST DEPLOY that answers /healthz with a released version, register it in
+  # the delivery ledger from the deploy root, never with --allow-no-version:
+  #   ./scripts/register-delivery-service.sh freeboard 4032
+  freeboard:
+    image: ghcr.io/einlanzerous/freeboard:${FREEBOARD_TAG:-latest}
+    container_name: freeboard
+    restart: unless-stopped
+    # The port that serves /healthz, for Satlink's target derivation (SATL-128). Must equal
+    # FREEBOARD_PORT below.
+    labels:
+      construct.healthz-port: "4032"
+    environment:
+      - FREEBOARD_PORT=4032
+      # Keyword/value with the password single-quoted, as plimsoll: no character in it needs
+      # URL-escaping.
+      - FREEBOARD_DATABASE_URL=host=postgres-private port=5432 user=freeboard password='${FREEBOARD_DB_PASSWORD}' dbname=freeboard sslmode=disable
+      # The owner allowlist: an email address, so it comes from the vault.
+      - FREEBOARD_OWNER_EMAILS=${FREEBOARD_OWNER_EMAILS}
+      # Cloudflare Access, verified in the app. It REFUSES TO BOOT without both. Public
+      # identifiers. The AUD must equal this host's CF_ACCESS_AUD_MAP entry on
+      # cf-access-guard (check-edge-auth.sh asserts it).
+      - CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - CF_ACCESS_AUD=28f6a6ddad697dcfd2892b1e1c257bd6034cb3e2422cd93f537a5fef4480daf2
+    networks:
+      # construct_net for Traefik and the delivery probe.
+      - construct_net
+      - private_db_net
+    # Plain ordering: it exits on an unreachable database and `restart` brings it back.
+    depends_on:
+      - postgres-private
+    # /healthz, never /readyz, which answers 503 on a database blip.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4032/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    # Must EXCEED the binary's fixed 10s shutdown grace.
+    stop_grace_period: 30s
+    logging: *journald-logging
+
   # --- SATLINK (estate health dashboard) — SERV-295 / SATL-15 ---
   # Bun + Hono + a Vue SPA in one image (published by the satlink repo). It reads
   # the estate rather than serving it: the Traefik access log, Postgres stats, the
@@ -3679,7 +3743,7 @@ services:
       # and the routers agree, so they cannot drift apart silently.
       # SERV-268: the heitan entry must equal HEITAN_CF_ACCESS_AUD on the heitan service and
       # CF_ACCESS_GATEWAY_AUD on switchyard and switchyard-mcp (check-edge-auth 4 and 5c).
-      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c,plimsoll.zerogravity.industries=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787,alembic.zerogravity.industries=2721c5fb1465f646fa06ec4ab0d011457036ff9157e0fa15b602c659ecf4eac0,paquebot.zerogravity.industries=c57a015e0d7e93a31dd4624dec163112b26f23f7746b5b8b143e43f7848b5cf1
+      - CF_ACCESS_AUD_MAP=switchyard.zerogravity.industries=d3404fc362067f48ff1fd6c9a7fc9a1fd723510c2681feed15e35159649963de,lyceum.zerogravity.industries=e9bace230db8a112935e8d931393424390c840e0c58af7b8ccda21cb60e68850,wiki.zerogravity.industries=a0d75d29e6b849c4d1557e045c92cd830f060f1ae4370a7ea215fc3e68bce3a2,chronicle.zerogravity.industries=48bc1ca35a8a6bcf17c242cac59e209a53e58e5213b1656c82d3053df062f1ec,mcp.zerogravity.industries=47cb76de601dfe7aa7aa657935a76940588ecf22c802ec100782f40804929466,catenary.zerogravity.industries=a88c42a2994050e2d5e530aa93a2fe7b700e6ea8f1f8b63baafff17a94f29873,commonplace.zerogravity.industries=553278265593f59c00b28bf7161a89922aa85bd49553741e6997815e60b64b8e,arcus.zerogravity.industries=846a88d9327ce6e7bce48862657b39840725e8260298951d5a3c87d5b45d6457,satlink.zerogravity.industries=c557b5c9a3258be279cd8ad9c8a483ee6c722adb8468f90048aa8e543f3534d3,genzo.zerogravity.industries=7a679cc7c2b876dbd987546ea94e44f053adf0bffb57257ba59090e23d4106ef,heitan.zerogravity.industries=86a1f15cda956382ca2b724f1b0924f435e5bc4a2b62f7395877a56ae255efe6,sextant.zerogravity.industries=6ccf58cc1d5440b8ee2aadbac95c2b08fece133c3d28ee1b07bb846966d3d019,codedrip.zerogravity.industries=c1ce731059ca616fbb68b370bd3e6f659c9d55571db366faf1351898e1a2c92c,plimsoll.zerogravity.industries=006d767bb9c07fa755f4d7962bee72d64b2afad1ca4e1bba649e936461f4e787,alembic.zerogravity.industries=2721c5fb1465f646fa06ec4ab0d011457036ff9157e0fa15b602c659ecf4eac0,paquebot.zerogravity.industries=c57a015e0d7e93a31dd4624dec163112b26f23f7746b5b8b143e43f7848b5cf1,freeboard.zerogravity.industries=28f6a6ddad697dcfd2892b1e1c257bd6034cb3e2422cd93f537a5fef4480daf2
       # enforce | audit. `audit` logs the decision it WOULD have made and allows the
       # request anyway — it exists so the cutover could be rehearsed against real traffic
       # before three live routers went fail-closed at once, and it is not a steady state.

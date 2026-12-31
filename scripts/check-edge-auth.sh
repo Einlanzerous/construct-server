@@ -81,8 +81,8 @@
 #      redirect (`kid=`) must equal the host's CF_ACCESS_AUD_MAP entry.
 #  13. OWNER-ONLY HOSTS (PAQ-30). Every host on Purser's lock list is on `internal` only, behind
 #      cf-access-jwt, with a bare Host rule, and no other router (any hostname, entrypoint or
-#      service name) reaches their containers; Paquebot also publishes no port, and its
-#      MCP port (4034) and postgres-paquebot are never routed. Config only. It reads
+#      service name) reaches their containers; Paquebot and Freeboard also publish no port,
+#      and their MCP ports and postgres-paquebot are never routed. Config only. It reads
 #      routers and compose, not Cloudflare: Access policies are `purser access`.
 #  12. MIXED HOSTS (COOK-41). A host may be gated on ONE exact path and public
 #      everywhere else: a gated router for `Host(h) && Path(p)` carrying cf-access-jwt
@@ -458,7 +458,9 @@ def service_env(service):
 # purpose and plimsoll and alembic publish on loopback. They are asserted for Paquebot, whose
 # mail is the most private thing here: nothing routes to postgres-paquebot, nothing routes
 # to paquebot on any port but 4033 (4034 is the agents' MCP listener), and neither container
-# publishes a port at all, not even on loopback.
+# publishes a port at all, not even on loopback. Freeboard (FRBD-29) is held to the same, on
+# port 4032, and its router keeps access logging off: its paths and queries are about money.
+# (postgres-private being off the edge is check-plimsoll-sandbox.py's.)
 # This reads routers, services and compose ports. It does not read Cloudflare: whether the
 # Access application is owner only is `purser access`, and no file here says.
 lock_raw = (service_env("purser").get("PURSER_OWNER_ONLY_HOSTS") or "").strip()
@@ -539,8 +541,10 @@ else:
                 else:
                     owner_of.setdefault(tgt, h)
     PAQ_HOST = "paquebot.zerogravity.industries"
-    if PAQ_HOST not in locked:
-        oo_bad.append(f"{PAQ_HOST} is not on the purser lock list")
+    FB_HOST = "freeboard.zerogravity.industries"
+    for h in (PAQ_HOST, FB_HOST):
+        if h not in locked:
+            oo_bad.append(f"{h} is not on the purser lock list")
     for proto, n, r in all_routers:
         for tgt, port_ in backends(proto, r.get("service")):
             h = owner_of.get(tgt)
@@ -550,7 +554,11 @@ else:
                 oo_bad.append(f"router {n} routes to postgres-paquebot, which never gets a route")
             if tgt == "paquebot" and port_ != "4033":
                 oo_bad.append(f"router {n} routes to paquebot on port {port_}; only 4033 is routed, never the MCP listener (4034)")
-    for svc in ("paquebot", "postgres-paquebot"):
+            if tgt == "freeboard" and port_ != "4032":
+                oo_bad.append(f"router {n} routes to freeboard on port {port_}; only 4032 is routed, never the MCP listener")
+            if tgt == "freeboard" and (r.get("observability") or {}).get("accessLogs") is not False:
+                oo_bad.append(f"router {n} reaches freeboard with access logging on")
+    for svc in ("paquebot", "postgres-paquebot", "freeboard"):
         if svc not in compose_services:
             oo_bad.append(f"{svc} is not in the compose file, so its ports cannot be checked")
         elif published_ports(svc):
@@ -566,6 +574,7 @@ else:
     else:
         print(f"  ok    owner-only hosts: {len(locked)} locked host(s) are on `internal` only, behind {middleware}, with a bare Host rule, and no other router reaches their containers")
         print("  ok    paquebot: only 4033 is routed, and neither paquebot nor postgres-paquebot publishes a port")
+        print("  ok    freeboard: only 4032 is routed, with access logging off, and it publishes no port")
 
 aud_map_raw = env_values("CF_ACCESS_AUD_MAP")
 if len(aud_map_raw) != 1:
