@@ -1588,7 +1588,7 @@ jobs:
             --allowedTools Bash,Read,Grep,Glob
             --disallowedTools Edit,Write,NotebookEdit
 
-      # Three outcomes, and the old workflow could not tell them apart because it
+      # Four outcomes, and the old workflow could not tell them apart because it
       # only had the action's exit code, which conflates the first two:
       #
       #   completed   — the SDK returned success. A turn count over the cap is
@@ -1596,8 +1596,22 @@ jobs:
       #                 #184 (42) and #187 (44) both posted complete reviews.
       #   exhausted   — subtype error_max_turns. The run stopped mid-flight;
       #                 #179 run 1 died here having posted nothing.
+      #   unavailable — is_error, total_cost_usd 0 and modelUsage {}: no model
+      #                 work was billed, so there is nothing to investigate in
+      #                 the change (SERV-144). Both fields must be PRESENT; an
+      #                 absent one proves nothing. Except a 4xx other than 408
+      #                 and 429: that request was refused (credential, model
+      #                 name, request shape), retrying will not help, and it
+      #                 stays a malfunction.
       #   malfunction — anything else, including success-with-is_error (seen on
       #                 a 3-turn run) and no result message at all.
+      #
+      # The upstream status IS recoverable (SERV-144). The action hides it from
+      # the runner log, but the execution file's result message carries
+      # `api_error_status` and `api_error_type` (measured on Claude Code 2.1.358
+      # against a local server returning 529, 429, 500 and 401; a refused
+      # connection has both null and says so only in `result`). `result` is
+      # read ONLY when nothing was billed, where it cannot be model text.
       - name: Classify the run
         id: outcome
         env:
@@ -1658,7 +1672,25 @@ jobs:
           if [ "$SUBTYPE" = "error_max_turns" ]; then
             emit exhausted "$TURNS" "${ERRORS:-turn budget exhausted}"
           fi
-          emit malfunction "$TURNS" "result subtype ${SUBTYPE}, is_error ${IS_ERROR}${ERRORS:+ — $ERRORS}"
+
+          # The upstream status, and whether anything was billed. Why: above the step.
+          STATUS=$(jq -r '.api_error_status | numbers' <<<"$RESULT")
+          UPSTREAM=""
+          if [ -n "$STATUS" ]; then
+            UPSTREAM="API status ${STATUS} $(jq -r '.api_error_type // "" | tostring | gsub("[^a-z_]"; "")' <<<"$RESULT")"
+          fi
+          UNBILLED=$(jq -r '.is_error == true and .total_cost_usd == 0 and .modelUsage == {}' <<<"$RESULT")
+          if [ "$UNBILLED" = true ]; then
+            if [ -z "$UPSTREAM" ]; then
+              UPSTREAM=$(jq -r '.result // "" | tostring | select(startswith("API Error:")) | .[0:160]' <<<"$RESULT")
+            fi
+            case "$STATUS" in
+              408|429) emit unavailable "$TURNS" "$UPSTREAM" ;;
+              4??) ;;
+              *) emit unavailable "$TURNS" "${UPSTREAM:-no API status recorded}" ;;
+            esac
+          fi
+          emit malfunction "$TURNS" "result subtype ${SUBTYPE}, is_error ${IS_ERROR}${UPSTREAM:+ — $UPSTREAM}${ERRORS:+ — $ERRORS}"
 
       # --- SERV-127: what this pass was, written where a transcript reader can
       # find it ---------------------------------------------------------------
@@ -2073,6 +2105,14 @@ jobs:
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/exhaustion.md"
           echo "posted the exhaustion report to PR #${PR_NUMBER}"
 
+      # `unavailable` is RED, under its own title (SERV-144). The alternative was
+      # a neutral or grey conclusion, and this file's rule is that grey means "we
+      # decided not to review" and green means "a reviewer ran" (SERV-87). An
+      # outage is neither: a review was wanted and did not happen, so anything
+      # but red lets the PR merge looking as if nothing was owed. What red must
+      # not do is look like a broken reviewer, hence the title, the message and
+      # the job summary. No retry here: waiting out an outage holds a runner slot
+      # for hours, so when to retry is the operator's call.
       - name: Gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2097,6 +2137,11 @@ jobs:
             completed) ;;
             exhausted)
               echo "::error::Turn budget exhausted after ${TURNS} turns — ${DETAIL}. The unread paths are reported on the PR."
+              exit 1 ;;
+            unavailable)
+              MSG="NOT REVIEWED: the model API did not serve this run and no model work was billed (${DETAIL}). Retry later with '@claude review'; there is nothing to investigate in the change. If it repeats once the API is healthy, look at the reviewer."
+              echo "::error title=Model API unavailable, not reviewed::${MSG}"
+              printf '## Model API unavailable, not reviewed\n\n%s\n' "$MSG" >> "$GITHUB_STEP_SUMMARY"
               exit 1 ;;
             *)
               echo "::error::Reviewer malfunctioned — ${DETAIL}. This is not a finding about the change."

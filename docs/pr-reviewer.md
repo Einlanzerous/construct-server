@@ -511,6 +511,14 @@ reviewer runs with `--allowedTools Bash,Read,Grep,Glob` and spawns none today.
   shell, and on a large diff the echoed value was persisted out of sight and the
   review reported the key as unavailable under a green check.
 
+- **An outage is not a malfunction** (SERV-144). A failed run that billed no
+  model work (`total_cost_usd` 0, `modelUsage` empty) is `unavailable`: retry
+  later, do not investigate the change. The upstream status comes from the
+  execution file's `api_error_status`. A 4xx other than 408 and 429 stays a
+  malfunction, since retrying a refused credential fixes nothing. The check stays
+  **red** on purpose: nothing was reviewed, and grey already means "we chose not
+  to".
+
 ## Related
 
 - `REVIEW.md` — this repo's own review standards.
