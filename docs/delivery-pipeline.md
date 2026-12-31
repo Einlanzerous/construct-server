@@ -254,10 +254,8 @@ the gate is what comes after.
   credential to send one. What each service tracks, what moves it and why 15 minutes are in
   `docs/dev-environment.md`, "How code gets into dev".*
 - *Paquebot joined dev in SERV-586, tracking a `dev` tag its repo pushes on every merge;
-  Satlink follows in SERV-590. **Lyceum and switchyard still track releases**, on purpose:
-  the gate page reads the version to promote from dev and needs an `X.Y.Z`. SERV-588 changes
-  that, after SERV-442 and SWY-598. Until then a green `deploy-dev` run does not mean "dev is
-  running what just merged" for those two.*
+  Satlink follows in SERV-590. Lyceum and switchyard moved from releases to
+  main's tip in SERV-588, after SWY-598.*
 
 *Note what actually moves dev, because it is not obvious: a floating tag is not a floating
 container. The image string never changes, so compose sees no drift and `up -d` alone is a

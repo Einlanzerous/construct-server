@@ -47,14 +47,11 @@ run-name: >-
 #   argosy      latest      main's tip            the schedule alone
 #   purser      latest      main's tip            its dispatch on merge
 #   paquebot    dev         main's tip            its dispatch on merge
-#   lyceum      latest      the last RELEASE      the schedule, after a release
-#   switchyard  latest      the last RELEASE      its dispatch on release
+#   lyceum      dev         main's tip            its dispatch on merge
+#   switchyard  dev         main's tip            its dispatch on merge
 #
-# Lyceum and switchyard stay on releases on purpose. Switchyard's gate page takes the
-# version to promote from what dev is OBSERVED running and refuses one that is not X.Y.Z,
-# and a main build reports `dev`. SERV-588 is the change that points both at main; it waits
-# for SERV-442 and SWY-598. Until then a green run here does not mean "dev is running what
-# just merged" for those two.
+# Lyceum and switchyard tracked releases until SERV-588, because Switchyard's gate page
+# takes the version to promote from dev. SWY-598 settled where it comes from instead.
 #
 # WHAT THIS DOES NOT DO: touch prod. Different root, different compose file, different
 # project, different network, different secret. The last step asserts that rather than

@@ -215,8 +215,8 @@ the dev `.env`, pulls, and runs the same `make dev-*` targets a human would:
 | argosy | `latest` | main's tip | the schedule alone |
 | purser | `latest` | main's tip | its dispatch on merge |
 | paquebot | `dev` | main's tip | its dispatch on merge |
-| lyceum | `latest` | the last **release** | the schedule, after a release |
-| switchyard | `latest` | the last **release** | its dispatch on release |
+| lyceum | `dev` | main's tip | its dispatch on merge |
+| switchyard | `dev` | main's tip | its dispatch on merge |
 
 **Why a schedule as well as dispatches.** It catches a lost dispatch, and it is the only
 thing that moves argosy, which has no credential to send one with (no `RELEASE_BOT_*`
@@ -228,11 +228,8 @@ rollbacks wait for it. Over the 60 scheduled runs to 2026-12-31 a tick held the 
 minutes, 7%; every 5 minutes, 21%. At 15 minutes about one prod deploy in 14 meets a tick
 and waits up to about a minute.
 
-**Lyceum and switchyard track releases on purpose.** Switchyard's gate page takes the
-version to promote from what dev is observed running, and refuses one that is not `X.Y.Z`; a
-main build reports `dev`. SERV-588 points both at main, after SERV-442 has proved the
-one-press promote and SWY-598 has settled where the version comes from. Until then, do not
-read a green `deploy-dev` run as "dev is running what just merged" for those two.
+Lyceum and switchyard tracked releases until SERV-588, because Switchyard's gate page takes
+the version to promote from dev. SWY-598 settled where it comes from instead.
 
 **What actually moves dev.** A floating tag is not a floating container. The image string
 in the compose file never changes, so compose sees no drift and `up -d` alone is a no-op
@@ -259,10 +256,10 @@ prod's `versions.env`, and every variable carries a `DEV_` prefix:
 
 ```
 DEV_ARGOSY_TAG=latest
-DEV_LYCEUM_TAG=latest
+DEV_LYCEUM_TAG=dev
 DEV_PAQUEBOT_TAG=dev
 DEV_PURSER_TAG=latest
-DEV_SWITCHYARD_TAG=latest
+DEV_SWITCHYARD_TAG=dev
 ```
 
 Sharing prod's variable names would work right up until prod's `.env` ended up at the dev

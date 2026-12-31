@@ -92,9 +92,8 @@ services:
   # --- SWITCHYARD (dev) ---
   switchyard-dev:
     # Dev floats on purpose (IDEA-19 step 2), the one place a floating tag is correct.
-    # For switchyard and lyceum `latest` is the last RELEASE, not main's tip; SERV-588 is
-    # the change to `dev`. The SERV-88 pinning guard runs only against the prod deploy
-    # root, so this does not trip it.
+    # `dev` is main's tip; `latest`, the fallback, is the last release. The SERV-88
+    # pinning guard runs only against the prod deploy root, so this does not trip it.
     #
     # The variable is not a change of heart about that (SERV-97). `dev-versions.env` sets
     # each of these to a floating tag; what the indirection buys is a
