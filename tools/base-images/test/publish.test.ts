@@ -359,9 +359,8 @@ describe("publish", () => {
     // bare repo so the test sees which url the program chose, with no network.
     test("with only GITHUB_REPOSITORY set the remote is https://github.com/<it>.git", () => {
       const R = bare(`${T}/default-remote.git`);
-      const cfg = write(`${T}/default-remote.gitconfig`, `[url "${R}"]\n\tinsteadOf = https://github.com/example-owner/default-remote.git\n`);
       const log = `${T}/default-remote.log`;
-      const r = run(PUBLISH, [mkdoc(`${T}/defrem.json`, "2026-11-23T07:00:00Z")], withMocks({ ...GIT_ENV, GIT_CONFIG_GLOBAL: cfg, RUNNER_TEMP: runnerTemp, PUBLISH_GH_TOKEN: TOKEN, GITHUB_REPOSITORY: "example-owner/default-remote", SHIM_LOG: log }));
+      const r = run(PUBLISH, [mkdoc(`${T}/defrem.json`, "2026-11-23T07:00:00Z")], withMocks({ ...GIT_ENV, RUNNER_TEMP: runnerTemp, PUBLISH_GH_TOKEN: TOKEN, GITHUB_REPOSITORY: "example-owner/default-remote", SHIM_LOG: log, SHIM_REDIRECT_FROM: "https://github.com/example-owner/default-remote.git", SHIM_REDIRECT_TO: R }));
       assert.equal(r.rc, 0, r.err);
       assert.ok(readFileSync(log, "utf8").includes("https://github.com/example-owner/default-remote.git"));
       assert.notEqual(branchSha(R), "");
