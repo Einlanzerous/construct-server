@@ -78,6 +78,7 @@ const bash = (script: string, env: Record<string, string>) =>
       GITHUB_OUTPUT: join(scratch, "output"),
       PR_NUMBER: "1",
       TICKET_KEY: "SERV-1",
+      SCOPE_DIR: join(scratch, "scope"),
       RUNNER_MODE: "self-hosted",
       SWITCHYARD_URL: url,
       SWITCHYARD_TOKEN: "placeholder",

@@ -1,0 +1,12 @@
+{
+  "api_error_status": 429,
+  "api_error_type": "rate_limit_error",
+  "is_error": true,
+  "modelUsage": {},
+  "num_turns": 1,
+  "result": "API Error: Request rejected (429) · probe rate_limit_error",
+  "subtype": "success",
+  "terminal_reason": "api_error",
+  "total_cost_usd": 0,
+  "type": "result"
+}

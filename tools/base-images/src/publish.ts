@@ -55,7 +55,7 @@
 //       lookup could not answer   2 refused: bad input, missing token, the destination lock, or
 //       the remote could not be listed
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { type DestinationState, destinationSlug, destinationState } from "./destination.ts";
 import { die, Refusal } from "./errors.ts";
@@ -95,6 +95,25 @@ interface Doc {
   schema?: unknown;
   scope?: unknown;
   generatedAt?: unknown;
+}
+
+// The environment of every git process here (SERV-373). These carry the write credential, and on
+// a self-hosted runner the host user's git config is right there: one `url.*.insteadOf` or
+// `core.hooksPath` in it would redirect the push or run a program with the token in reach. So
+// git gets an empty HOME, no global or system config, no inherited GIT_* setting, and no hooks.
+// `header` is the credential, for the calls that talk to the remote.
+function gitEnv(home: string, header?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k !== "PUBLISH_GH_TOKEN" && k !== "XDG_CONFIG_HOME" && !k.startsWith("GIT_")) env[k] = v;
+  }
+  const config: [string, string][] = [["core.hooksPath", "/dev/null"]];
+  if (header !== undefined) config.push(["http.https://github.com/.extraheader", header]);
+  config.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = key;
+    env[`GIT_CONFIG_VALUE_${i}`] = value;
+  });
+  return { ...env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_COUNT: String(config.length) };
 }
 
 // `buf` is the raw stdout: a carried file is copied byte for byte, never through a string.
@@ -141,15 +160,11 @@ function publishOnce(job: Job): number | typeof LOST {
     const b64 = Buffer.from(`x-access-token:${token}`).toString("base64");
     if (process.env["GITHUB_ACTIONS"] === "true") stdout(`::add-mask::${b64}\n`);
     // The token's own variable stays out of git's environment; only the header is in it.
-    const base: NodeJS.ProcessEnv = { ...process.env };
-    delete base["PUBLISH_GH_TOKEN"];
-    const authEnv: NodeJS.ProcessEnv = {
-      ...base,
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${b64}`,
-    };
-    // An explicit identity: the runner has none, and a stray global one must not leak in.
+    const home = join(work, "home");
+    mkdirSync(home);
+    const base = gitEnv(home);
+    const authEnv = gitEnv(home, `AUTHORIZATION: basic ${b64}`);
+    // An explicit identity: git is given no config to read one from.
     const identity = ["-c", "user.name=estate-results", "-c", "user.email=estate-results@users.noreply.github.com", "-c", "commit.gpgsign=false"];
 
     const repo = join(work, "repo");

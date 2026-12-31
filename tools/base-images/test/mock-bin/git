@@ -8,6 +8,8 @@
 # The racer keeps winning: when the branch already sits at the racer's HEAD (it won an earlier
 # push), it first adds a new commit, so every retry loses again. SHIM_RACE_ONCE=1 makes it race on
 # the first push only, so a retry can win.
+# With SHIM_REDIRECT_FROM and SHIM_REDIRECT_TO set, git reads the first URL as the second, so a
+# test can use a github.com remote without reaching GitHub.
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 real=""
 IFS=: read -ra dirs <<<"$PATH"
@@ -28,7 +30,7 @@ if [ -n "${SHIM_RACE_FROM:-}" ] && [ -n "${SHIM_RACE_TO:-}" ]; then
       fi
       tip="$("$real" -C "$SHIM_RACE_TO" rev-parse -q --verify refs/heads/estate-results 2>/dev/null)"
       if [ -n "$tip" ] && [ "$tip" = "$("$real" -C "$SHIM_RACE_FROM" rev-parse HEAD)" ]; then
-        "$real" -C "$SHIM_RACE_FROM" commit -q --allow-empty -m "racer again"
+        "$real" -c user.name=racer -c user.email=racer@example.invalid -C "$SHIM_RACE_FROM" commit -q --allow-empty -m "racer again"
       fi
       force=()
       [ "${SHIM_RACE_FORCE:-}" = 1 ] && force=(--force)
@@ -36,5 +38,8 @@ if [ -n "${SHIM_RACE_FROM:-}" ] && [ -n "${SHIM_RACE_TO:-}" ]; then
       break
     fi
   done
+fi
+if [ -n "${SHIM_REDIRECT_FROM:-}" ] && [ -n "${SHIM_REDIRECT_TO:-}" ]; then
+  exec "$real" -c "url.$SHIM_REDIRECT_TO.insteadOf=$SHIM_REDIRECT_FROM" "$@"
 fi
 exec "$real" "$@"

@@ -1,0 +1,12 @@
+{
+  "api_error_status": 401,
+  "api_error_type": "authentication_error",
+  "is_error": true,
+  "modelUsage": {},
+  "num_turns": 1,
+  "result": "Failed to authenticate. API Error: 401 probe authentication_error",
+  "subtype": "success",
+  "terminal_reason": "api_error",
+  "total_cost_usd": 0,
+  "type": "result"
+}

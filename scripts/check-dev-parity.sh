@@ -59,12 +59,21 @@ DRYDOCK_READ_TOKEN:dev must not watch production agent runs
 DRYDOCK_SHELL_URL:dev must not watch production agent runs
 AMBER_BASE_URL:no amber in the dev slice
 AMBER_API_TOKEN:no amber in the dev slice
+AMBER_EXCLUDE_PROJECT_PREFIXES:only filters Amber queries, and there is no amber in the dev slice
 CF_ACCESS_TEAM_DOMAIN:in-app SSO off in dev (cf-access-guard-dev does carry it)
 CF_ACCESS_AUD:in-app SSO off in dev (the guard holds the dev AUDs instead)
+CF_ACCESS_MCP_AUD:only widens in-app SSO, which is off in dev; no remote MCP server in the dev slice
+CF_ACCESS_GATEWAY_AUD:only widens in-app SSO, which is off in dev; no MCP gateway in the dev slice
 CF_DNS_API_TOKEN:traefik-dev terminates no TLS, so dev holds no key to the real DNS zone
 CROWDSEC_BOUNCER_KEY:no public entrypoint and no crowdsec in the dev project
 GITHUB_TOKEN:dev must not act on real PRs
 GITHUB_WEBHOOK_SECRET:dev must not receive real webhooks
+GITHUB_DISPATCH_TOKEN:fires rule-driven repository_dispatch at a real repo, which dev must never do
+PROMOTE_DISPATCH_TOKEN:dev must not be able to request a promote of prod
+GITHUB_APP_ID:the App that answers real deployment protection rules; dev must not answer them
+GITHUB_APP_INSTALLATION_ID:the App that answers real deployment protection rules; dev must not answer them
+GITHUB_APP_PRIVATE_KEY:the App that answers real deployment protection rules; dev must not answer them
+CHRONICLE_PROXY_SECRET:traefik-dev stamps it on Chronicle routes, and dev has no chronicle and no such route
 PURSER_CF_API_TOKEN:no dev Zero Trust tenant
 PURSER_CF_ACCOUNT_ID:no dev Zero Trust tenant
 PURSER_CF_ACCESS_GROUP_ID:no dev Zero Trust tenant
@@ -74,12 +83,17 @@ PURSER_CF_ACCESS_MEMBERS_POLICY_ID:no dev Zero Trust tenant
 PURSER_CF_ACCESS_MEMBERS_DOMAIN:no dev Zero Trust tenant
 PURSER_OWNER_ONLY_HOSTS:no dev Zero Trust tenant
 PURSER_CF_TEAM_DOMAIN:no dev Zero Trust tenant
+PURSER_CF_ZONE_ID:the real DNS zone a purser spin-up writes to; dev holds no Cloudflare token
+PURSER_CF_TUNNEL_ID:the prod tunnel, whose ingress a spin-up rewrites; dev holds no Cloudflare token
+PURSER_CATENARY_BASE_URL:no catenary in the dev slice, so the connector registers Unavailable
+PURSER_CATENARY_PROVISION_TOKEN:no catenary in the dev slice, so the connector registers Unavailable
 LYCEUM_BINDERY_API_KEY:no bindery in dev
 LYCEUM_BOOKS_WATCH_DIR:folder ingest off in dev
 LYCEUM_BOOKS_WATCH_INTERVAL:folder ingest off in dev
 LYCEUM_OWNER_EMAIL:no seeded owner in dev
 LYCEUM_OWNER_NAME:no seeded owner in dev
 LYCEUM_CORS_ORIGINS:no native shells against dev
+LYCEUM_MOBILE_BASE_URL:dev has no direct lyceum host for a sign-in QR; unset, a dev invite carries no sign-in URL
 LYCEUM_SMTP_HOST:no outbound mail from dev
 LYCEUM_SMTP_PORT:no outbound mail from dev
 LYCEUM_SMTP_USERNAME:no outbound mail from dev
