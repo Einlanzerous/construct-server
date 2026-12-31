@@ -265,6 +265,7 @@ configures still come up". Per-check notes (when, why, failure modes):
   pinned toolchain (what CI does); `cd pkg/cfaccess && go test ./...` is the fast loop.
 - `./scripts/check-compose-drift.sh [service]` after any mount or env change.
 - `make health-check` / `make dev-health-check` (`assert-healthy.sh`); also a deploy gate.
+- `make assert-healthy-test` after touching `scripts/assert-healthy.sh`: it must still go red.
 - `make assert-tokens` / `make dev-assert-tokens` after anything that changes the rendered
   environment; both deploys gate on it.
 - `make assert-env-keys` / `make dev-assert-env-keys` (`vault=1` to ask the vault) after a
