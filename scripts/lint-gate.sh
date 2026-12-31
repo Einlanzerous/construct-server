@@ -224,9 +224,14 @@ split_segments() {
   while IFS= read -r -d "" seg; do
     SEGMENTS+=("$seg")
   done < <(printf '%s' "$1" | awk '
-    function emit(s) { printf "%s%c", s, 0 }
+    # Each segment is prefixed "." or, when a `cd` in it would not reliably move the shell
+    # (after `||` or a pipe, or inside a pipeline or background job), "?".
+    function emit(s, after) {
+      printf "%s%s%c", ((pre || after) ? "?" : "."), s, 0
+      if (s ~ /[^ \t]/) pre = 0
+    }
     BEGIN { SQ = sprintf("%c", 39); DQ = sprintf("%c", 34); BS = sprintf("%c", 92)
-            q = ""; term = ""; cur = "" }
+            q = ""; term = ""; cur = ""; pre = 0 }
     {
       # Inside a heredoc body: emit nothing until the terminator line.
       if (term != "") {
@@ -268,7 +273,18 @@ split_segments() {
           cur = cur "<<"; i++; continue
         }
 
-        if (c == "&" || c == "|" || c == ";") { emit(cur); cur = ""; continue }
+        if (c == "&" || c == "|" || c == ";") {
+          nx = substr($0, i + 1, 1); pv = (i > 1) ? substr($0, i - 1, 1) : ""
+          if (c != ";" && nx == c) {                        # && or ||
+            emit(cur, 0); cur = ""; if (c == "|") pre = 1
+            i++; continue
+          }
+          # The `&` of `2>&1` or `&>`, and the `|` of `>|`, control nothing.
+          redir = (c == "&" && (pv == ">" || pv == "<" || nx == ">")) || (c == "|" && pv == ">")
+          emit(cur, c != ";" && !redir); cur = ""
+          if (c == "|" && !redir) pre = 1
+          continue
+        }
         cur = cur c
       }
       # End of line is a separator — but ONLY outside quotes. `q` deliberately survives
@@ -283,9 +299,9 @@ split_segments() {
       # regression: the bash character loop this replaced tested the quote state before
       # the separator and got it right.
       if (q != "") { cur = cur "\n"; next }
-      emit(cur); cur = ""
+      emit(cur, 0); cur = ""
     }
-    END { if (cur != "") emit(cur) }            # flush an unterminated trailing quote
+    END { if (cur != "") emit(cur, 0) }            # flush an unterminated trailing quote
   ')
 }
 
@@ -387,7 +403,7 @@ PUSH_ARGS=""
 PUSH_DIR=""
 # find_git_push <command> <cwd>
 find_git_push() {
-  local seg dir="$2"
+  local seg flag dir="$2"
   local re_cd='(^|[[:space:](])(cd|pushd|popd)([[:space:]]|$)'
   # The overwhelmingly common case is a Bash call with no push in it at all. Answer that
   # without spawning awk: this is what keeps the bare `Bash` matcher cheap enough to
@@ -396,6 +412,8 @@ find_git_push() {
   case "$1" in *git*push*) ;; *) return 1 ;; esac
   split_segments "$1"
   for seg in ${SEGMENTS+"${SEGMENTS[@]}"}; do
+    flag="${seg:0:1}"
+    seg="${seg:1}"
     seg="${seg#"${seg%%[![:space:]]*}"}"   # strip leading whitespace
     REST="$seg"
     next_word || continue
@@ -405,7 +423,8 @@ find_git_push() {
         while next_word; do
           case "$WORD" in -L|-P|-e|--) ;; *) break ;; esac
         done
-        if [ -z "$WORD" ]; then dir="$HOME"
+        if [ "$flag" = '?' ]; then dir=""
+        elif [ -z "$WORD" ]; then dir="$HOME"
         elif [ "$WORD" = - ]; then dir=""
         else dir="$(join_dir "$dir")"
         fi

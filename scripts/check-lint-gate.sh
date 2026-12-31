@@ -304,6 +304,17 @@ expect allow "$D" "(cd $C && make) && git push"
 expect allow "$D" "if true; then cd $C; fi; git push"
 expect allow "$D" "pushd $C && git push"
 expect allow "$D" "git --git-dir=$C/.git push"
+# A `cd` that may not run, or runs in a subshell, does not say where the push happens.
+expect allow "$D" "cd $D || cd $C; git push"
+expect allow "$D" "true || cd $C; git push"
+expect allow "$D" "cd $C | cat; git push"
+expect allow "$D" "echo y | cd $C; git push"
+expect allow "$D" "cd $C & git push"
+expect allow "$D" "true ||
+cd $C; git push"
+# …but one that only has a fallback after it, or a redirect beside it, does.
+expect deny  "$C" "cd $D || exit 1; git push"
+expect deny  "$C" "cd $D &>/dev/null && git push"
 # …until an absolute path settles it again.
 expect deny  "$C" "cd \"\$WT\"; git -C $D push"
 

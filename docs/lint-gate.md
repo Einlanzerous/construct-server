@@ -54,7 +54,7 @@ blocked twice). The hook starts at the payload's `cwd` and follows the command: 
 
 When the directory would need the shell to work out, the push is **allowed**: a variable
 or `$(…)` in the path, a glob, `cd -`, `pushd`, a `cd` inside a subshell or after
-`then`/`do`/`{`, `--git-dir` or `--work-tree`, or a directory that does not exist. So
+`then`/`do`/`{`, a `cd` after `||` or in a pipeline or background job, `--git-dir` or `--work-tree`, or a directory that does not exist. So
 `cd "$WT" && git push` is not gated; `git -C /full/path push` is.
 
 `--check` and `--explain` take the directory as an argument and read no command.
