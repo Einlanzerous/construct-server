@@ -156,8 +156,9 @@ Set it on `chore`, `docs`, `style`, `test`, `build` and `ci`:
 ```
 
 A config with no `changelog-sections` hides them already. A breaking change
-(`chore!:`) still releases. `refactor`, `perf` and `revert` stay visible: they
-change what ships (SERV-490).
+(`chore!:`) still releases. A config that lists sections keeps `refactor`, `perf`
+and `revert` visible, because they change what ships. With no list, release-please
+also hides `refactor`, so a refactor-only push cuts no release there (SERV-490).
 
 **The non-obvious rule: `fix:` covers sub-feature work**, not just bugs. A small UI
 tweak inside an existing feature is a `fix:`, not a `feat:`. "Feat" is reserved for
