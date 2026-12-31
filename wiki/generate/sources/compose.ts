@@ -226,7 +226,7 @@ function parseServices(doc: Document): ComposeService[] {
       volumes: stringList(body.get("volumes", true)).map(parseVolume),
       dependsOn: parseDependsOn(body.get("depends_on", true)),
       env: parseEnvironment(body.get("environment", true)),
-      labels: stringList(body.get("labels", true)),
+      labels: parseLabels(body.get("labels", true)),
       command: parseCommand(body.get("command", true)),
       healthcheck: body.has("healthcheck"),
       extraHosts: stringList(body.get("extra_hosts", true)),
@@ -352,6 +352,20 @@ function parseDependsOn(node: unknown): string[] {
       .filter((n): n is string => n !== null);
   }
   return [];
+}
+
+// `labels:` has two forms, a list of `key=value` and a map. Both come out as the list's
+// strings, so the two render alike (SERV-390). The text is what the tracked file says:
+// a `${VAR}` stays a `${VAR}`. A block value is folded onto one line, because a blank
+// line would end the code span it is printed in.
+function parseLabels(node: unknown): string[] {
+  if (!isMap(node)) return stringList(node);
+  return (node.items as Pair<unknown, unknown>[]).flatMap((item) => {
+    const name = scalarString(item.key);
+    if (!name) return [];
+    const value = scalarString(item.value) ?? "";
+    return [`${name}=${value.trim().replace(/\s*\n\s*/g, " ")}`];
+  });
 }
 
 function parseEnvironment(node: unknown): EnvEntry[] {
