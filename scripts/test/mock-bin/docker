@@ -97,6 +97,11 @@ case "$1" in
             echo "dump $container $script" >>"${MOCK_LOG:-/dev/null}"
             if [ "$db" = "${MOCK_FAIL_DB:-}" ]; then exit 1; fi
             if [ "$db" = "${MOCK_EMPTY_DB:-}" ]; then exit 0; fi
+            case "$script" in
+              *--data-only*)
+                [ "${MOCK_FAIL_TABLE_DUMP:-0}" = "1" ] && { echo 'pg_dump: error: no matching tables were found' >&2; exit 1; }
+                echo "mock-table-dump-of-$db"; exit 0 ;;
+            esac
             if [ "$db" = "${MOCK_DUMP_HANG_DB:-}" ]; then sleep "${MOCK_DUMP_HANG_SEC:-3}"; fi
             echo "mock-dump-of-$db"
             ;;

@@ -110,6 +110,11 @@ export async function checkDockerfile(
     f.newestSupported = newest || null;
     let cycle: string;
     if (forced !== "") {
+      // A cycle forced by the image name is looked up like one read from a tag (SERV-358).
+      if (!policy.releases.some((r) => r.name === forced)) {
+        run.report("UNKNOWN", where, f, ref, `'${repo}' names ${product} ${forced}, which is not a cycle endoflife.date lists`);
+        continue;
+      }
       cycle = forced;
     } else {
       const tc = tagCycle(policy, tag);

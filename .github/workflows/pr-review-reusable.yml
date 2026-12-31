@@ -1168,6 +1168,18 @@ jobs:
       # and visible in the log. Convention is the key in the PR title —
       # `fix(signet): ... (SERV-62)` — with the branch as a fallback. Not every
       # PR has one (#74 did not), and that is not an error.
+      #
+      # The ticket is also SAVED, beside the scope file (SERV-256). Leaving the
+      # reviewer to read `$TICKET_KEY` from its shell lost it: on argosy's
+      # ARGY-290 the key was echoed after a 29 KB diff, the output was persisted
+      # to a file, the reviewer never read the last line, and it reported the
+      # variable as unavailable and skipped ticket fidelity under a green check.
+      # A file is read like the other inputs, and "## This run" names the key.
+      #
+      # The `rm` is not tidiness. The workspace holds the PR's own files, so a
+      # committed `.review-scope/ticket.md` would otherwise be read as the
+      # ticket whenever this step writes none. Saving it may not fail the step:
+      # without the file the reviewer fetches the ticket itself.
       - name: Resolve the Switchyard ticket
         id: ticket
         env:
@@ -1188,6 +1200,8 @@ jobs:
           echo "::notice::reviewer mode: ${RUNNER_MODE}; Switchyard path: ${ROUTE}"
           TITLE=$(gh pr view "$PR_NUMBER" --json title --jq .title)
           BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq .headRefName)
+          # Never read a ticket.md the PR brought with it. Why: above the step.
+          rm -f "$SCOPE_DIR/ticket.md"
 
           # Anchored on an opening bracket so a bare token like UTF-8 in a title
           # is not mistaken for a key, and not on the closing one so the
@@ -1219,7 +1233,7 @@ jobs:
           if [ -n "$KEY" ]; then
             # curl already writes 000 when it cannot connect, so no `|| echo 000`
             # here — that appended a second one and reported status 000000.
-            STATUS=$(curl -s -o /dev/null -m 10 -w '%{http_code}' \
+            STATUS=$(curl -s -o "$RUNNER_TEMP/ticket.json" -m 10 -w '%{http_code}' \
                        -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
                        -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
                        -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
@@ -1249,6 +1263,29 @@ jobs:
             echo "→ ticket $KEY"
           fi
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+          # Saved for the reviewer to read as a file (SERV-256).
+          if [ -n "$KEY" ] && [ "$STATUS" = 200 ]; then
+            mkdir -p "$SCOPE_DIR"
+            if jq -er --arg key "$KEY" '
+                 select((.description | type) == "string")
+                 | "# \($key): \(.title)",
+                   "",
+                   "Status: \(.status.display_name // "unknown")",
+                   "",
+                   "## Description",
+                   "",
+                   .description,
+                   "",
+                   "## Comments",
+                   (.comments[]? | "", "### \(.author.name // "unknown"), \(.created_at)", "", .body)
+               ' "$RUNNER_TEMP/ticket.json" > "$SCOPE_DIR/ticket.md" 2>/dev/null; then
+              echo "→ saved $KEY to $SCOPE_DIR/ticket.md"
+            else
+              rm -f "$SCOPE_DIR/ticket.md"
+              echo "::warning::Could not save $KEY to $SCOPE_DIR/ticket.md; the reviewer will fetch it itself."
+            fi
+          fi
 
       # Hands the reviewer a diff with the generator output already removed,
       # rather than asking it to skip past 3,400 lines of regenerated types on
@@ -1461,6 +1498,7 @@ jobs:
         id: prompt
         env:
           PR_NUMBER: ${{ needs.triage.outputs.number }}
+          TICKET_KEY: ${{ steps.ticket.outputs.key }}
         run: |
           set -euo pipefail
           {
@@ -1474,6 +1512,16 @@ jobs:
             echo "- The scoped diff is \`${SCOPE_DIR}/review-diff.patch\`; what it covers"
             echo "  and what was excluded is \`${SCOPE_DIR}/scope.md\`. Read the scope"
             echo "  first — it is how you decide what to spend the budget on."
+            # Stated here so it cannot be sliced out of tool output (SERV-256).
+            if [ -z "$TICKET_KEY" ]; then
+              echo "- No Switchyard ticket is linked to this PR."
+            elif [ -s "$SCOPE_DIR/ticket.md" ]; then
+              echo "- The linked ticket is \`${TICKET_KEY}\`, saved to \`${SCOPE_DIR}/ticket.md\`."
+              echo "  Read it before the diff."
+            else
+              echo "- The linked ticket is \`${TICKET_KEY}\`. It was not saved to a file, so fetch"
+              echo "  it as section 2 shows; if that fails, report a failed fetch."
+            fi
             echo "- Scratch files go in \`${RUNNER_TEMP}\`, which belongs to this run"
             echo "  alone and is \`\$RUNNER_TEMP\` in your shell. Never \`/tmp\` — see"
             echo "  \"Where you write files\"."
@@ -1540,7 +1588,7 @@ jobs:
             --allowedTools Bash,Read,Grep,Glob
             --disallowedTools Edit,Write,NotebookEdit
 
-      # Three outcomes, and the old workflow could not tell them apart because it
+      # Four outcomes, and the old workflow could not tell them apart because it
       # only had the action's exit code, which conflates the first two:
       #
       #   completed   — the SDK returned success. A turn count over the cap is
@@ -1548,8 +1596,22 @@ jobs:
       #                 #184 (42) and #187 (44) both posted complete reviews.
       #   exhausted   — subtype error_max_turns. The run stopped mid-flight;
       #                 #179 run 1 died here having posted nothing.
+      #   unavailable — is_error, total_cost_usd 0 and modelUsage {}: no model
+      #                 work was billed, so there is nothing to investigate in
+      #                 the change (SERV-144). Both fields must be PRESENT; an
+      #                 absent one proves nothing. Except a 4xx other than 408
+      #                 and 429: that request was refused (credential, model
+      #                 name, request shape), retrying will not help, and it
+      #                 stays a malfunction.
       #   malfunction — anything else, including success-with-is_error (seen on
       #                 a 3-turn run) and no result message at all.
+      #
+      # The upstream status IS recoverable (SERV-144). The action hides it from
+      # the runner log, but the execution file's result message carries
+      # `api_error_status` and `api_error_type` (measured on Claude Code 2.1.358
+      # against a local server returning 529, 429, 500 and 401; a refused
+      # connection has both null and says so only in `result`). `result` is
+      # read ONLY when nothing was billed, where it cannot be model text.
       - name: Classify the run
         id: outcome
         env:
@@ -1610,7 +1672,25 @@ jobs:
           if [ "$SUBTYPE" = "error_max_turns" ]; then
             emit exhausted "$TURNS" "${ERRORS:-turn budget exhausted}"
           fi
-          emit malfunction "$TURNS" "result subtype ${SUBTYPE}, is_error ${IS_ERROR}${ERRORS:+ — $ERRORS}"
+
+          # The upstream status, and whether anything was billed. Why: above the step.
+          STATUS=$(jq -r '.api_error_status | numbers' <<<"$RESULT")
+          UPSTREAM=""
+          if [ -n "$STATUS" ]; then
+            UPSTREAM="API status ${STATUS} $(jq -r '.api_error_type // "" | tostring | gsub("[^a-z_]"; "")' <<<"$RESULT")"
+          fi
+          UNBILLED=$(jq -r '.is_error == true and .total_cost_usd == 0 and .modelUsage == {}' <<<"$RESULT")
+          if [ "$UNBILLED" = true ]; then
+            if [ -z "$UPSTREAM" ]; then
+              UPSTREAM=$(jq -r '.result // "" | tostring | select(startswith("API Error:")) | .[0:160]' <<<"$RESULT")
+            fi
+            case "$STATUS" in
+              408|429) emit unavailable "$TURNS" "$UPSTREAM" ;;
+              4??) ;;
+              *) emit unavailable "$TURNS" "${UPSTREAM:-no API status recorded}" ;;
+            esac
+          fi
+          emit malfunction "$TURNS" "result subtype ${SUBTYPE}, is_error ${IS_ERROR}${UPSTREAM:+ — $UPSTREAM}${ERRORS:+ — $ERRORS}"
 
       # --- SERV-127: what this pass was, written where a transcript reader can
       # find it ---------------------------------------------------------------
@@ -2025,6 +2105,14 @@ jobs:
           gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/exhaustion.md"
           echo "posted the exhaustion report to PR #${PR_NUMBER}"
 
+      # `unavailable` is RED, under its own title (SERV-144). The alternative was
+      # a neutral or grey conclusion, and this file's rule is that grey means "we
+      # decided not to review" and green means "a reviewer ran" (SERV-87). An
+      # outage is neither: a review was wanted and did not happen, so anything
+      # but red lets the PR merge looking as if nothing was owed. What red must
+      # not do is look like a broken reviewer, hence the title, the message and
+      # the job summary. No retry here: waiting out an outage holds a runner slot
+      # for hours, so when to retry is the operator's call.
       - name: Gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2049,6 +2137,11 @@ jobs:
             completed) ;;
             exhausted)
               echo "::error::Turn budget exhausted after ${TURNS} turns — ${DETAIL}. The unread paths are reported on the PR."
+              exit 1 ;;
+            unavailable)
+              MSG="NOT REVIEWED: the model API did not serve this run and no model work was billed (${DETAIL}). Retry later with '@claude review'; there is nothing to investigate in the change. If it repeats once the API is healthy, look at the reviewer."
+              echo "::error title=Model API unavailable, not reviewed::${MSG}"
+              printf '## Model API unavailable, not reviewed\n\n%s\n' "$MSG" >> "$GITHUB_STEP_SUMMARY"
               exit 1 ;;
             *)
               echo "::error::Reviewer malfunctioned — ${DETAIL}. This is not a finding about the change."

@@ -372,7 +372,7 @@ http:
     # catenary-public-auth (1000) once this list grew past about 1000 characters.
     # Anything unlisted falls to public-catchall and is refused (403).
     #
-    # Unauthenticated, /healthz returns the build's version and commit and /readyz its
+    # Unauthenticated, /healthz returns the build's version and sha and /readyz its
     # database health. Both become public here, as they are on the other direct hosts.
     catenary-public:
       entryPoints:
