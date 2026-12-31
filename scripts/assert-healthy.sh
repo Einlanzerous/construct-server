@@ -32,7 +32,8 @@
 #
 # Exit codes:
 #   0  nothing unhealthy (or --warn-only)
-#   1  at least one container is unhealthy
+#   1  a container is unhealthy or not running, its restart count rose while this watched,
+#      or a service is gone or a container unreadable at the end
 #   2  usage / missing dependency / no deploy root
 
 set -euo pipefail
@@ -118,10 +119,10 @@ ids() {
 #
 # FailingStreak and the probe timestamps are carried because a health STATUS on its own
 # is a stale answer — see the wait loop for what that costs.
-inspect_fmt='{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{.State.StartedAt}} {{or (index .Config.Labels "construct.oneshot") "-"}} {{or (index .Config.Labels "com.docker.compose.service") "-"}} {{or (index .Config.Labels "com.docker.compose.oneoff") "-"}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
+inspect_fmt='{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.RestartCount}} {{.State.StartedAt}} {{or (index .Config.Labels "construct.oneshot") "-"}} {{or (index .Config.Labels "com.docker.compose.service") "-"}} {{or (index .Config.Labels "com.docker.compose.oneoff") "-"}} {{or (index .Config.Labels "com.docker.compose.project") "-"}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
 
 # One look at the project, into `snap`: "<id> <name> <state> <exit> <restarts> <started>
-# <oneshot> <service> <oneoff> <health> <streak> <probe-epochs…>" per container, taking the id from the loop
+# <oneshot> <service> <oneoff> <project> <health> <streak> <probe-epochs…>" per container, taking the id from the loop
 # rather than the template for the reason above.
 #
 # The containers are listed afresh every time (SERV-298). A container can be replaced
@@ -213,6 +214,8 @@ first_look=1
 declare -A seen_service=()
 declare -A present=()
 gone=""
+# Which compose project this turned out to be, read off the containers, for the hint.
+project=""
 # Looks taken past the deadline because the last one was incomplete.
 extra=0
 while :; do
@@ -226,8 +229,9 @@ while :; do
   now="$(date +%s)"
   present=()
   for line in "${snap[@]}"; do
-    read -r id name state exitcode restarts started oneshot service oneoff health streak probes <<< "$line"
+    read -r id name state exitcode restarts started oneshot service oneoff label health streak probes <<< "$line"
     name="${name#/}"
+    [ "$label" = "-" ] || project="$label"
     if [ -z "${baseline[$id]:-}" ]; then
       if [ -n "${at_start[$id]:-}" ]; then baseline["$id"]="$restarts"; else baseline["$id"]=0; fi
     fi
@@ -300,7 +304,7 @@ declare -A down_state=()
 [ "$listed" -eq 1 ] || { err "ERROR: 'docker compose ps' failed while waiting — no verdict"; exit 2; }
 
 for line in "${snap[@]}"; do
-  read -r id name state exitcode restarts _started oneshot service oneoff health streak probes <<< "$line"
+  read -r id name state exitcode restarts _started oneshot service oneoff _label health streak probes <<< "$line"
   name="${name#/}"
   # Not running beats any health verdict: an exited container has a stale health status
   # from before it died, and reporting that would be worse than saying nothing.
@@ -385,17 +389,22 @@ if [ "$vanished" -gt 0 ]; then
 fi
 
 if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$gone" ] || [ "$vanished" -gt 0 ] || [ "${#rose[@]}" -gt 0 ]; then
-  # Name the right Makefile target for the project actually being asserted on — a dev
-  # failure telling you to run the prod recreate is a recipe for touching prod while
-  # debugging dev.
-  case "$COMPOSE_FILE" in
-    *dev*) recreate="make dev-force-recreate svc=<name>" ;;
-    *)     recreate="make force-recreate svc=<name>" ;;
+  # The recovery hint follows the project that was asserted on, as its containers name
+  # it (SERV-396). The `make` targets act on the prod and dev deploy roots only, so
+  # offering one for any other project sends the reader to touch the wrong stack while
+  # debugging this one. The compose file name does not tell them apart.
+  case "$project" in
+    construct-server)     recreate="make force-recreate svc=<name>   # --no-deps is baked in (SERV-63)" ;;
+    construct-server-dev) recreate="make dev-force-recreate svc=<name>   # --no-deps is baked in (SERV-63)" ;;
+    *)
+      printf -v recreate '(cd %q && docker compose -f %q%s up -d --no-deps --force-recreate <service>)' \
+        "$PWD" "$COMPOSE_FILE" "${COMPOSE_PROJECT:+ -p $COMPOSE_PROJECT}"
+      ;;
   esac
   printf '\nA working stack is the deploy'"'"'s postcondition, so this is a failed deploy even\n'
   printf 'though `up -d` succeeded. Investigate with:\n'
   printf '  docker logs <name> --tail 50\n'
-  printf '  %s   # --no-deps is baked in (SERV-63)\n' "$recreate"
+  printf '  %s\n' "$recreate"
   [ "$WARN_ONLY" -eq 1 ] && { printf '\n(--warn-only: not failing)\n'; exit 0; }
   exit 1
 fi

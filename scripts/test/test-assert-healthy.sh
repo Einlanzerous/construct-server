@@ -31,7 +31,9 @@ echo $(( $(cat "$MOCK_STATE/clock") + $1 )) > "$MOCK_STATE/clock"
 MOCK
 
 # The frame in force is the newest one whose second has arrived. A listed id with no file
-# in that frame is a container removed between the listing and the inspect.
+# in that frame is a container removed between the listing and the inspect. `inspect -f` is
+# answered by filling the template expressions in the format asked for, so the script is
+# free to ask for fields in any order, and an older copy of it can be run here too.
 cat > "$work/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 elapsed=$(( $(cat "$MOCK_STATE/clock") - T0 ))
@@ -41,15 +43,48 @@ for f in "$MOCK_STATE"/frames/*; do
   [ "$n" -le "$elapsed" ] && [ "$n" -gt "$frame" ] && frame="$n"
 done
 dir="$MOCK_STATE/frames/$frame"
+
+render() { # <format> <container file>
+  local out="$1" probes=""
+  # shellcheck disable=SC1090
+  . "$2"
+  if [ "$c_health" = none ]; then
+    out="${out/'{{if .State.Health}}'*'{{else}}'/}"
+    out="${out/'{{end}}'/}"
+  else
+    out="${out/'{{if .State.Health}}'/}"
+    out="${out/'{{else}}none 0 0{{end}}'/}"
+    [ "$c_probe" = 0 ] || probes=" $c_probe"
+    out="${out/'{{range .State.Health.Log}} {{.End.Unix}}{{end}}'/"$probes"}"
+    out="${out/'{{range .State.Health.Log}}{{.Output}}{{end}}'/"probe output of $c_name"}"
+    out="${out/'{{.State.Health.Status}}'/"$c_health"}"
+    out="${out/'{{.State.Health.FailingStreak}}'/"$c_streak"}"
+  fi
+  out="${out/'{{.Name}}'/"/$c_name"}"
+  out="${out/'{{.State.Status}}'/"$c_state"}"
+  out="${out/'{{.State.ExitCode}}'/"$c_exit"}"
+  out="${out/'{{.RestartCount}}'/"$c_restarts"}"
+  out="${out/'{{.State.StartedAt}}'/"$c_started"}"
+  local pair
+  for pair in construct.oneshot="$c_oneshot" com.docker.compose.service="$c_service" \
+    com.docker.compose.oneoff="$c_oneoff" com.docker.compose.project="$c_project"; do
+    local label="${pair%%=*}" value="${pair#*=}"
+    out="${out/"{{or (index .Config.Labels \"$label\") \"-\"}}"/"$value"}"
+    out="${out/"{{index .Config.Labels \"$label\"}}"/"${value#-}"}"
+  done
+  case "$out" in *'{{'*) echo "mock docker: unhandled template: $out" >&2; exit 94 ;; esac
+  printf '%s\n' "$out"
+}
+
 case "$1" in
   compose) cat "$dir/ps" ;;
   inspect)
     id="${*: -1}"
-    [ -f "$dir/$id" ] || { echo "error: no such object: $id" >&2; exit 1; }
-    case "$3" in
-      '{{.Name}}'*) cat "$dir/$id" ;;
-      *) echo "probe output of $id" ;;
-    esac
+    file="$dir/$id"
+    # By name, as `docker inspect <name>` resolves it.
+    [ -f "$file" ] || file="$(grep -lx "c_name=$id" "$dir"/* 2>/dev/null | head -1)"
+    [ -f "$file" ] || { printf '\n'; echo "error: no such object: $id" >&2; exit 1; }
+    render "$3" "$file"
     ;;
   logs) echo "log line of $2" ;;
   *) echo "mock docker: unhandled '$*'" >&2; exit 94 ;;
@@ -80,16 +115,17 @@ c() {
   local at="$1" id="$2" name="$3"
   local state=running exit=0 oneshot=- service="$3" oneoff=False health=none streak=0 probe=0
   # Up long before the run unless a scenario says otherwise: seconds from its start.
-  local restarts=0 up=-3600
+  local restarts=0 up=-3600 project=construct-server
   shift 3
   local "$@"
   case "$health" in
     none) probe=0 ;;
     *) [ "$probe" != 0 ] || probe=$(( T0 + at + 5 )) ;;
   esac
-  printf '/%s %s %s %s %s %s %s %s %s %s %s\n' "$name" "$state" "$exit" "$restarts" \
-    "$("$REAL_DATE" -u -d "@$(( T0 + up ))" +%Y-%m-%dT%H:%M:%S.000000000Z)" \
-    "$oneshot" "$service" "$oneoff" "$health" "$streak" "$probe" > "$MOCK_STATE/frames/$at/$id"
+  printf 'c_%s=%s\n' name "$name" state "$state" exit "$exit" restarts "$restarts" \
+    started "$("$REAL_DATE" -u -d "@$(( T0 + up ))" +%Y-%m-%dT%H:%M:%S.000000000Z)" \
+    oneshot "$oneshot" service "$service" oneoff "$oneoff" project "$project" \
+    health "$health" streak "$streak" probe "$probe" > "$MOCK_STATE/frames/$at/$id"
 }
 
 # expect <exit code> <timeout> [text that must appear...]; `!text` must not appear.
@@ -125,7 +161,7 @@ expect 0 300 'healthy: 2' 'nothing is unhealthy'
 scenario "an unhealthy container fails"
 frame 0 a
 c 0 a web health=unhealthy streak=3
-expect 1 300 'UNHEALTHY:' 'probe output of a'
+expect 1 300 'UNHEALTHY:' 'probe output of web'
 
 scenario "an exited container fails"
 frame 0 a
@@ -266,6 +302,24 @@ scenario "a new container with no healthcheck passes once it has stayed up"
 frame 0 a
 c 0 a cloudflared up=-1
 expect 0 300 'nothing is unhealthy' '!Gave up'
+
+# ---- SERV-396: the recovery hint follows the project asserted on ----------------------
+
+scenario "prod is told to use make force-recreate"
+frame 0 a
+c 0 a web state=exited exit=1
+expect 1 300 'make force-recreate svc=<name>' '!dev-force-recreate'
+
+scenario "dev is told to use make dev-force-recreate"
+frame 0 a
+c 0 a web-dev state=exited exit=1 project=construct-server-dev
+FILE=docker-compose.dev.yml expect 1 300 'make dev-force-recreate svc=<name>'
+
+scenario "another project with a docker-compose.yml is not sent to prod"
+frame 0 a
+c 0 a sonarr state=exited exit=1 project=argosy-acquisition
+expect 1 300 "(cd $work/root && docker compose -f docker-compose.yml up -d --no-deps --force-recreate <service>)" \
+  '!make force-recreate' '!make dev-force-recreate'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
