@@ -29,7 +29,7 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SECTIONS=7
+SECTIONS="$(grep -c '^section "' "${BASH_SOURCE[0]}")"   # counted, so a new section cannot be left out
 ONLY="${1:-}"
 if [ -z "$ONLY" ]; then
   LOGS="$(mktemp -d)"; trap 'rm -rf "$LOGS"' EXIT
