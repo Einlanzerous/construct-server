@@ -271,6 +271,41 @@ if unnamed:
 else:
     print("  ok    every router names its entryPoints")
 
+# THE REST OF WHAT NO SELECTION LOOKS AT (SERV-405). Everything below reads one file, and
+# in it the http routers on `internal` and `public`. Traefik loads the whole directory
+# (the file provider's `directory:`, subdirectories included), and a router may name any
+# entrypoint. So the shape is refused rather than searched: one dynamic config file, http
+# routers only (a tcp or udp router cannot carry the middleware), on those entrypoints only.
+# `traefik` and `ping` serve Traefik's own endpoints; dev has no `public` at all.
+_dyn_dir = os.path.dirname(routers_file)
+extra = sorted(
+    os.path.relpath(os.path.join(d, f), _dyn_dir)
+    for d, _, files in os.walk(_dyn_dir, followlinks=True) for f in files
+    if f.lower().endswith((".yml", ".yaml", ".toml"))
+    and os.path.join(d, f) != routers_file
+)
+if extra:
+    bad(f"unread dynamic config file(s): {', '.join(extra)}")
+    print("        Traefik loads every one of them, and this script reads only routers.yml, so a")
+    print("        router in another file is checked by nothing. Move it into routers.yml.")
+else:
+    print("  ok    routers.yml is the only dynamic config file")
+
+ALLOWED_EPS = {"internal"} if os.environ.get("DEV_EDGE") == "1" else {"internal", "public"}
+stray = False
+for proto in ("http", "tcp", "udp"):
+    for n, r in sorted(((_dynamic_doc.get(proto) or {}).get("routers") or {}).items()):
+        if proto != "http":
+            stray = True
+            bad(f"{proto} router {n}: only http routers can carry {middleware}, so nothing gates it")
+        for ep in (r or {}).get("entryPoints") or []:
+            if ep not in ALLOWED_EPS:
+                stray = True
+                bad(f"{proto} router {n} is on `{ep}`, where nothing here checks it "
+                    f"(allowed: {', '.join(sorted(ALLOWED_EPS))})")
+if not stray:
+    print(f"  ok    every router is http, on {' or '.join(sorted(ALLOWED_EPS))} only")
+
 internal = {n: r for n, r in routers.items() if "internal" in (r.get("entryPoints") or [])}
 
 if not internal:
@@ -298,36 +333,41 @@ for name, why in sorted(EXEMPT.items()):
     else:
         bad(f"EXEMPT names {name}, which is not an internal router — stale entry, remove it")
 
-# The `public` entrypoint's own rule (CANT-284). Every router matching a `-direct`
-# host is on the open 443 with no Access in front of it, so what keeps a spoofed
-# Cf-Access-* header from authenticating anyone is `strip-cf-access`, and what keeps
-# a known-bad address out is `crowdsec-bouncer`. Nothing above looks at `public`
-# routers (it iterates `internal`), so a direct host that lost either would pass
-# everything else. A router that only answers with deny-all (the /admin blackhole)
-# is exempt: it forwards nothing, so there is nothing to strip.
-direct = {n: r for n, r in routers.items()
-          if "public" in (r.get("entryPoints") or [])
-          and re.search(r"Host\(`[^`]*-direct\.", r.get("rule", ""))}
-if not direct:
-    print("  ok    no -direct host is routed on the `public` entrypoint of this edge")
+# The `public` entrypoint's own rule (CANT-284, every router on it since SERV-405). These
+# are on the open 443 with no Access in front, so what keeps a spoofed Cf-Access-* header
+# from authenticating anyone is `strip-cf-access`, and what keeps a known-bad address out
+# is `crowdsec-bouncer`. Nothing above looks at them (it iterates `internal`). Each also
+# names its hosts, and none of those may be a tunneled one: a second way in on `public`
+# goes round Access whatever middlewares it carries. A router that only answers with
+# deny-all (the catch-all, the /admin blackholes) forwards nothing and is exempt.
+tunneled = {h.lower() for r in internal.values() for h in re.findall(r"Host\(`([^`]+)`\)", r.get("rule", ""))}
+public = {n: r for n, r in routers.items()
+          if "public" in (r.get("entryPoints") or []) and r.get("middlewares") != ["deny-all"]}
+if not public:
+    print("  ok    no router forwards from the `public` entrypoint of this edge")
 else:
-    need = ("crowdsec-bouncer", "strip-cf-access")
-    lacking = {}
-    for n, r in sorted(direct.items()):
-        mws = r.get("middlewares") or []
-        if mws == ["deny-all"]:
-            continue
-        gap = [m for m in need if m not in mws]
+    lacking = False
+    public_ok = True
+    for n, r in sorted(public.items()):
+        rule = r.get("rule", "")
+        gap = [m for m in ("crowdsec-bouncer", "strip-cf-access") if m not in (r.get("middlewares") or [])]
         if gap:
-            lacking[n] = gap
+            lacking = True
+            bad(f"public router {n} lacks {', '.join(gap)}")
+        named = {h.lower() for h in re.findall(r"Host\(`([^`]+)`\)", rule)}
+        if not named or "HostRegexp" in rule or "!" in rule:
+            public_ok = False
+            bad(f"public router {n} does not name its host with a plain Host(`...`): {rule!r}")
+        if named & tunneled:
+            public_ok = False
+            bad(f"public router {n} names tunneled host(s) {', '.join(sorted(named & tunneled))}: "
+                f"it serves them with no Access in front")
     if lacking:
-        for n, gap in lacking.items():
-            bad(f"-direct router {n} lacks {', '.join(gap)}")
-        print("        A -direct host is on the open 443 with no Cloudflare Access in front of it.")
+        print("        A public host is on the open 443 with no Cloudflare Access in front of it.")
         print("        Without strip-cf-access a spoofed Cf-Access-* header reaches the service;")
         print("        without crowdsec-bouncer a banned address is not refused at the edge.")
-    else:
-        print(f"  ok    all {len(direct)} -direct router(s) carry crowdsec-bouncer and strip-cf-access (or only deny)")
+    elif public_ok:
+        print(f"  ok    all {len(public)} public router(s) carry crowdsec-bouncer and strip-cf-access, on hosts of their own")
 
 # Host(`x`) is the only rule form used on this entrypoint; anything else is a
 # router this script cannot reason about and is reported rather than ignored.
@@ -1203,7 +1243,7 @@ guard_verdict() {
   local out
   out="$(curl -s -D- -o /dev/null --max-time 5 -H "Host: $1" "http://$ADDR$2" 2>/dev/null | tr -d '\r')" || true
   # A connection failure must not read as "the guard was bypassed".
-  if ! printf '%s' "$out" | grep -qi '^HTTP/'; then printf 'unreachable\n'; return; fi
+  if ! grep -qi '^HTTP/' <<<"$out"; then printf 'unreachable\n'; return; fi
   printf '%s' "$out" | awk 'tolower($1)=="x-cf-access-guard:"{print $2; f=1} END{if(!f) print "none"}'
 }
 
@@ -1344,16 +1384,19 @@ else
     # A mixed host's `/healthz` is public, so its edge probe asks for the gated path.
     epath="${GPATH[$host]:-/healthz}"
     head="$(curl -s -D- -o /dev/null --max-time 10 -H 'Accept: text/html' "https://$host$epath" 2>/dev/null | tr -d '\r' || true)"
-    if ! printf '%s' "$head" | grep -qi '^HTTP/'; then
+    # Here-strings, not pipes: a reader that stops early (grep -q, awk's exit) can kill a
+    # printf still writing, and under pipefail that SIGPIPE ends the script with 141, a red
+    # gate on a sound edge. Seen on a loaded box (SERV-584).
+    if ! grep -qi '^HTTP/' <<<"$head"; then
       echo "  FAIL  edge: could not reach https://$host$epath"
       echo "        That is not a pass: this asks what Cloudflare does with an unauthenticated"
       echo "        request, and an unreachable edge proves nothing about it."
       EDGE_FAIL=1
       continue
     fi
-    code="$(printf '%s\n' "$head" | awk 'NR==1{print $2; exit}')"
-    loc="$(printf '%s\n' "$head" | awk 'tolower($1)=="location:"{print $2; exit}')"
-    guard="$(printf '%s\n' "$head" | awk 'tolower($1)=="x-cf-access-guard:"{print $2; exit}')"
+    code="$(awk 'NR==1{print $2; exit}' <<<"$head")"
+    loc="$(awk 'tolower($1)=="location:"{print $2; exit}' <<<"$head")"
+    guard="$(awk 'tolower($1)=="x-cf-access-guard:"{print $2; exit}' <<<"$head")"
 
     if [ -n "$loc" ]; then
       # Printed without its query: the `meta=` parameter is a signed token and is noise.
@@ -1364,7 +1407,7 @@ else
         continue
       fi
       login_host="${BASH_REMATCH[2]}"
-      kid="$(printf '%s' "${BASH_REMATCH[3]}" | tr '&' '\n' | sed -n 's/^kid=//p' | head -n 1)"
+      kid="$(tr '&' '\n' <<<"${BASH_REMATCH[3]}" | awk '!f && sub(/^kid=/, "") { print; f = 1 }')"
       want="${WANT_AUD[$host]:-}"
       if [ "$login_host" != "$host" ]; then
         echo "  FAIL  edge: $host is sent to the Access login for $login_host, not for itself"
