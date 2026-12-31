@@ -146,6 +146,19 @@ Keep the type vocabulary small. In practice there are four:
 | `fix:` | yes (patch) | Bugfixes, small tweaks, and **sub-feature work** — small UI changes, polish, follow-up adjustments inside an already-shipped feature |
 | `chore:` | **NO** | Docs only, or genuinely minor CI/tooling tweaks |
 
+**The config has to say so.** release-please skips a release only when the changelog
+would be empty. A `chore` entry in `changelog-sections` puts chores in it, so a
+chore-only push cuts a patch release unless the entry carries `"hidden": true`.
+Set it on `chore`, `docs`, `style`, `test`, `build` and `ci`:
+
+```json
+{ "type": "chore", "section": "Maintenance", "hidden": true }
+```
+
+A config with no `changelog-sections` hides them already. A breaking change
+(`chore!:`) still releases. `refactor`, `perf` and `revert` stay visible: they
+change what ships (SERV-490).
+
 **The non-obvious rule: `fix:` covers sub-feature work**, not just bugs. A small UI
 tweak inside an existing feature is a `fix:`, not a `feat:`. "Feat" is reserved for
 net-new functionality the user couldn't do before; "fix" handles everything from
