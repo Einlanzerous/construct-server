@@ -45,6 +45,20 @@ whether it is *live*.
 | `make lint-gate-test` | Prove it still blocks (see *Verifying* below) |
 | `make lint-gate-uninstall` | Remove it |
 
+## Which repository it lints
+
+The one being pushed, which is not always the one the session is in (SERV-325: a session
+in switchyard pushed from a plimsoll worktree, was linted against switchyard, and was
+blocked twice). The hook starts at the payload's `cwd` and follows the command: earlier
+`cd <dir>` segments, then `git -C <dir> push`. `~` and `$HOME` are resolved.
+
+When the directory would need the shell to work out, the push is **allowed**: a variable
+or `$(…)` in the path, a glob, `cd -`, `pushd`, a `cd` inside a subshell or after
+`then`/`do`/`{`, a `cd` after `||` or in a pipeline or background job, `--git-dir` or `--work-tree`, or a directory that does not exist. So
+`cd "$WT" && git push` is not gated; `git -C /full/path push` is.
+
+`--check` and `--explain` take the directory as an argument and read no command.
+
 ## Language-agnostic dispatch
 
 A repo is not one language. argosy is Go + Vue + Flutter; lyceum is Go + TS + Flutter.
@@ -82,6 +96,9 @@ Two discovery rules earn their keep:
 - **Nested worktrees are pruned.** Claude Code puts them under `.claude/worktrees/`, and
   lyceum has one. Without the prune the gate discovers a second copy of the repo and
   reports findings against a branch nobody is pushing.
+  A script such as `eslint .` walks into them on its own, so when a unit holds worktrees a
+  one-command `eslint` or `prettier` script is run with them excluded. A compound script
+  cannot be given the exclusion; if it fails naming `.claude/worktrees/`, that is a skip.
 - **Nearest ancestor wins** for Node units. interlock's root `eslint .` already covers
   its workspace members; running both would double every finding.
 
@@ -265,7 +282,7 @@ The cost of copying is drift, so the copy is stamped with the source's content h
 `make lint-gate-test` builds fixture repos in a temp directory — one knowingly
 misformatted, one clean, one with no checks configured, one a workspace — and asserts the
 gate's answer for each. It never touches the estate's repos. It covers every exemption
-above, both directions of workspace discovery, the multi-line and heredoc forms, the
+above, which repository a push targets, nested worktrees, both directions of workspace discovery, the multi-line and heredoc forms, the
 fail-open paths (`gofmt` off `PATH`, a check that outruns its timeout), and a loose upper
 bound on scan latency.
 
