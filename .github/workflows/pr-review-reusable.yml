@@ -1168,6 +1168,18 @@ jobs:
       # and visible in the log. Convention is the key in the PR title —
       # `fix(signet): ... (SERV-62)` — with the branch as a fallback. Not every
       # PR has one (#74 did not), and that is not an error.
+      #
+      # The ticket is also SAVED, beside the scope file (SERV-256). Leaving the
+      # reviewer to read `$TICKET_KEY` from its shell lost it: on argosy's
+      # ARGY-290 the key was echoed after a 29 KB diff, the output was persisted
+      # to a file, the reviewer never read the last line, and it reported the
+      # variable as unavailable and skipped ticket fidelity under a green check.
+      # A file is read like the other inputs, and "## This run" names the key.
+      #
+      # The `rm` is not tidiness. The workspace holds the PR's own files, so a
+      # committed `.review-scope/ticket.md` would otherwise be read as the
+      # ticket whenever this step writes none. Saving it may not fail the step:
+      # without the file the reviewer fetches the ticket itself.
       - name: Resolve the Switchyard ticket
         id: ticket
         env:
@@ -1188,6 +1200,8 @@ jobs:
           echo "::notice::reviewer mode: ${RUNNER_MODE}; Switchyard path: ${ROUTE}"
           TITLE=$(gh pr view "$PR_NUMBER" --json title --jq .title)
           BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq .headRefName)
+          # Never read a ticket.md the PR brought with it. Why: above the step.
+          rm -f "$SCOPE_DIR/ticket.md"
 
           # Anchored on an opening bracket so a bare token like UTF-8 in a title
           # is not mistaken for a key, and not on the closing one so the
@@ -1219,7 +1233,7 @@ jobs:
           if [ -n "$KEY" ]; then
             # curl already writes 000 when it cannot connect, so no `|| echo 000`
             # here — that appended a second one and reported status 000000.
-            STATUS=$(curl -s -o /dev/null -m 10 -w '%{http_code}' \
+            STATUS=$(curl -s -o "$RUNNER_TEMP/ticket.json" -m 10 -w '%{http_code}' \
                        -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
                        -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
                        -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
@@ -1249,6 +1263,29 @@ jobs:
             echo "→ ticket $KEY"
           fi
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+          # Saved for the reviewer to read as a file (SERV-256).
+          if [ -n "$KEY" ] && [ "$STATUS" = 200 ]; then
+            mkdir -p "$SCOPE_DIR"
+            if jq -er --arg key "$KEY" '
+                 select((.description | type) == "string")
+                 | "# \($key): \(.title)",
+                   "",
+                   "Status: \(.status.display_name // "unknown")",
+                   "",
+                   "## Description",
+                   "",
+                   .description,
+                   "",
+                   "## Comments",
+                   (.comments[]? | "", "### \(.author.name // "unknown"), \(.created_at)", "", .body)
+               ' "$RUNNER_TEMP/ticket.json" > "$SCOPE_DIR/ticket.md" 2>/dev/null; then
+              echo "→ saved $KEY to $SCOPE_DIR/ticket.md"
+            else
+              rm -f "$SCOPE_DIR/ticket.md"
+              echo "::warning::Could not save $KEY to $SCOPE_DIR/ticket.md; the reviewer will fetch it itself."
+            fi
+          fi
 
       # Hands the reviewer a diff with the generator output already removed,
       # rather than asking it to skip past 3,400 lines of regenerated types on
@@ -1461,6 +1498,7 @@ jobs:
         id: prompt
         env:
           PR_NUMBER: ${{ needs.triage.outputs.number }}
+          TICKET_KEY: ${{ steps.ticket.outputs.key }}
         run: |
           set -euo pipefail
           {
@@ -1474,6 +1512,16 @@ jobs:
             echo "- The scoped diff is \`${SCOPE_DIR}/review-diff.patch\`; what it covers"
             echo "  and what was excluded is \`${SCOPE_DIR}/scope.md\`. Read the scope"
             echo "  first — it is how you decide what to spend the budget on."
+            # Stated here so it cannot be sliced out of tool output (SERV-256).
+            if [ -z "$TICKET_KEY" ]; then
+              echo "- No Switchyard ticket is linked to this PR."
+            elif [ -s "$SCOPE_DIR/ticket.md" ]; then
+              echo "- The linked ticket is \`${TICKET_KEY}\`, saved to \`${SCOPE_DIR}/ticket.md\`."
+              echo "  Read it before the diff."
+            else
+              echo "- The linked ticket is \`${TICKET_KEY}\`. It was not saved to a file, so fetch"
+              echo "  it as section 2 shows; if that fails, report a failed fetch."
+            fi
             echo "- Scratch files go in \`${RUNNER_TEMP}\`, which belongs to this run"
             echo "  alone and is \`\$RUNNER_TEMP\` in your shell. Never \`/tmp\` — see"
             echo "  \"Where you write files\"."

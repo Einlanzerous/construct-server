@@ -98,7 +98,12 @@ index or knowledge graph before opening source files.
 confirmed exists. It is deliberately still set when Switchyard could not be
 reached or refused the credential, so treat a failed fetch as a fetch failure to
 report — not as evidence that no ticket was linked. When it is set, the ticket
-is the specification the diff is answerable to — read it before the code:
+is the specification the diff is answerable to — read it before the code.
+
+"## This run" names the key, so do not go looking for it in your shell. Where the
+workflow could fetch the ticket it saved it to `.review-scope/ticket.md`: read
+that file in a call of its own, all of it. Only when the file is not there, fetch
+the ticket:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SWITCHYARD_TOKEN" \
@@ -111,7 +116,8 @@ Read the `description` — exit criteria and requirements live there — and the
 `comments`, which often carry design decisions made after the description was
 written. `REVIEW.md` says how to weigh the result; follow it.
 
-If `TICKET_KEY` is empty, or the fetch fails, say so in one line in the summary
+Never report the key as missing or unavailable when "## This run" names one. If
+`TICKET_KEY` is empty, or the fetch fails, say so in one line in the summary
 and review the diff on its own terms. A failed lookup is a caveat on the review,
 not a reason to stop. Note that when the repository under review is the ticket
 system itself, a change in the diff can be the reason the fetch failed.

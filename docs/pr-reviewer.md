@@ -505,6 +505,12 @@ reviewer runs with `--allowedTools Bash,Read,Grep,Glob` and spawns none today.
   the result message from the execution file and decides for itself; the action's
   exit code is an input to the verdict, not the verdict.
 
+- **The reviewer is told the ticket, not left to find it** (SERV-256). The
+  workflow saves the linked ticket to `.review-scope/ticket.md` and names its key
+  in "## This run". It used to rely on the reviewer reading `$TICKET_KEY` from its
+  shell, and on a large diff the echoed value was persisted out of sight and the
+  review reported the key as unavailable under a green check.
+
 ## Related
 
 - `REVIEW.md` — this repo's own review standards.
