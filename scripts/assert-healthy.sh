@@ -114,14 +114,30 @@ ids() {
 #
 # FailingStreak and the probe timestamps are carried because a health STATUS on its own
 # is a stale answer — see the wait loop for what that costs.
-inspect_fmt='{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
+inspect_fmt='{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{or (index .Config.Labels "construct.oneshot") "-"}} {{or (index .Config.Labels "com.docker.compose.service") "-"}} {{or (index .Config.Labels "com.docker.compose.oneoff") "-"}} {{if .State.Health}}{{.State.Health.Status}} {{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{.End.Unix}}{{end}}{{else}}none 0 0{{end}}'
 
-# Emit "<id> <name> <state> <health> <streak> <probe-epochs…>" per container, taking the
-# id from the loop rather than the template for the reason above.
-statuses() {
-  local cid
-  for cid in $container_ids; do
-    printf '%s %s\n' "$cid" "$(docker inspect -f "$inspect_fmt" "$cid")"
+# One look at the project, into `snap`: "<id> <name> <state> <exit> <oneshot> <service>
+# <oneoff> <health> <streak> <probe-epochs…>" per container, taking the id from the loop
+# rather than the template for the reason above.
+#
+# The containers are listed afresh every time (SERV-298). A container can be replaced
+# while this runs, and a list taken once then holds an id that no longer exists: inspect
+# fails on it, and an empty result used to reach an array subscript and kill the script,
+# skipping every gate the deploy runs after this one. A listed container that cannot be
+# inspected is counted in `vanished`, and such a look is never taken for a verdict.
+snap=()
+vanished=0
+listed=1
+take_snapshot() {
+  local list cid line
+  snap=(); vanished=0; listed=1
+  list="$(ids)" || { listed=0; return 0; }
+  for cid in $list; do
+    if line="$(docker inspect -f "$inspect_fmt" "$cid" 2>/dev/null)" && [ -n "$line" ]; then
+      snap+=("$cid $line")
+    else
+      vanished=$(( vanished + 1 ))
+    fi
   done
 }
 
@@ -144,7 +160,7 @@ fi
 # the ticket's own "the signal existed and reached nothing", reproduced inside the thing
 # built to fix it.
 #
-# So three separate conditions mean "no verdict yet", and all three are waited out:
+# So these conditions mean "no verdict yet", and all are waited out:
 #
 #   starting / restarting   inside start_period, or coming up after its database. Normal
 #                           for a few seconds on a cold deploy.
@@ -153,6 +169,11 @@ fi
 #   healthy + streak > 0    currently failing but has not yet hit `retries`. Docker will
 #                           resolve this either way shortly; passing now would be calling
 #                           it early, in the direction of a false green.
+#   created / removing      a replacement in flight (compose creates the new container
+#                           before it removes the old one).
+#   gone / unreadable       a service that had a container has none now, or a listed
+#                           container could not be inspected. Both fail if they are
+#                           still so at the end.
 #
 # Docker moves every one of these to a settled state on its own, so this only ever waits
 # for an answer — with one honest exception: amber declares `start_period: 15m`, which is
@@ -172,9 +193,24 @@ fi
 script_start="$(date +%s)"
 deadline=$(( script_start + TIMEOUT ))
 flapped=""
+# Services that have had a container at any look. One that has none by the end was removed
+# and not replaced, which no look at the remaining containers can show. One-off
+# `compose run` containers are left out: going away is what they are for.
+declare -A seen_service=()
+declare -A present=()
+gone=""
+# Looks taken past the deadline because the last one was incomplete.
+extra=0
 while :; do
   waiting=""
-  while read -r _id name state health streak probes; do
+  take_snapshot
+  present=()
+  for line in "${snap[@]}"; do
+    read -r _id name state _exit _oneshot service oneoff health streak probes <<< "$line"
+    if [ "$service" != "-" ] && [ "$oneoff" != "True" ]; then
+      seen_service["$service"]=1
+      present["$service"]=1
+    fi
     # The `[ … ] && …` reads like it would trip `set -e` on every non-restarting
     # container, and does not: a command on the left of `&&` is exempt, which is exactly
     # the rule that makes this idiom safe. Stated because the reflex is to "fix" it.
@@ -185,7 +221,9 @@ while :; do
     name="${name#/}"
     last_probe="${probes##* }"
     case "${last_probe}" in (*[!0-9]*|'') last_probe=0 ;; esac
-    if [ "$state" = "restarting" ] || [ "$health" = "starting" ]; then
+    if [ "$state" = "restarting" ] || [ "$state" = "created" ] || [ "$state" = "removing" ]; then
+      waiting="$waiting $name"
+    elif [ "$health" = "starting" ]; then
       waiting="$waiting $name"
     elif [ "$health" != "none" ] && [ "$state" = "running" ]; then
       if [ "$last_probe" -lt "$script_start" ]; then
@@ -194,10 +232,25 @@ while :; do
         waiting="$waiting $name(failing)"
       fi
     fi
-  done <<< "$(statuses)"
+  done
+
+  gone=""
+  for service in "${!seen_service[@]}"; do
+    [ -n "${present[$service]:-}" ] || gone="$gone $service"
+  done
+  [ -z "$gone" ] || waiting="$waiting$(printf ' %s(gone)' $gone)"
+  [ "$vanished" -eq 0 ] || waiting="$waiting $vanished-container(s)(unreadable)"
+  [ "$listed" -eq 1 ] || waiting="$waiting container-list(unreadable)"
 
   [ -z "$waiting" ] && break
   if [ "$(date +%s)" -ge "$deadline" ]; then
+    # A replacement under way at the deadline is not a broken stack: look again, a
+    # bounded number of times, before judging an incomplete look.
+    if { [ -n "$gone" ] || [ "$vanished" -gt 0 ] || [ "$listed" -eq 0 ]; } && [ "$extra" -lt 3 ]; then
+      extra=$(( extra + 1 ))
+      sleep 10
+      continue
+    fi
     printf 'Gave up waiting after %ss on:%s\n' "$TIMEOUT" "$waiting"
     printf 'Reporting on current state — a `(stale)` entry means its healthcheck had not\n'
     printf 're-run yet, so its verdict may still change after this.\n\n'
@@ -209,7 +262,12 @@ done
 healthy=""; unhealthy=""; nocheck=""; starting=""; down=""
 declare -A unhealthy_id=()
 declare -A down_state=()
-while read -r id name state health streak probes; do
+# The verdict is read from the last look the wait took, not from a second one: the
+# containers can change between two looks, and the wait has only vouched for the first.
+[ "$listed" -eq 1 ] || { err "ERROR: 'docker compose ps' failed while waiting — no verdict"; exit 2; }
+
+for line in "${snap[@]}"; do
+  read -r id name state exitcode oneshot service oneoff health streak probes <<< "$line"
   name="${name#/}"
   # Not running beats any health verdict: an exited container has a stale health status
   # from before it died, and reporting that would be worse than saying nothing.
@@ -217,7 +275,7 @@ while read -r id name state health streak probes; do
     # A declared one-shot (label `construct.oneshot=true`) that exited 0 did its job and
     # is SUPPOSED to be exited (SERV-244's catenary-media-init). Anything else exited —
     # including a one-shot that exited non-zero — is still down.
-    if [ "$state" = "exited" ] && [ "$(docker inspect -f '{{.State.ExitCode}} {{index .Config.Labels "construct.oneshot"}}' "$id" 2>/dev/null)" = "0 true" ]; then
+    if [ "$state" = "exited" ] && [ "$exitcode $oneshot" = "0 true" ]; then
       continue
     fi
     down="$down $name"; down_state["$name"]="$state"; unhealthy_id["$name"]="$id"
@@ -229,7 +287,7 @@ while read -r id name state health streak probes; do
     starting)  starting="$starting $name" ;;
     none)      nocheck="$nocheck $name" ;;
   esac
-done <<< "$(statuses)"
+done
 
 count() { printf '%s' "$1" | wc -w | tr -d ' '; }
 
@@ -271,7 +329,16 @@ if [ -n "$unhealthy" ]; then
   done
 fi
 
-if [ -n "$unhealthy" ] || [ -n "$down" ]; then
+if [ -n "$gone" ]; then
+  printf '\nGONE (had a container while this was watching, has none now):\n'
+  for n in $gone; do printf '  - %s\n' "$n"; done
+fi
+
+if [ "$vanished" -gt 0 ]; then
+  printf '\nUNREADABLE: %s listed container(s) could not be inspected, so their state is unknown.\n' "$vanished"
+fi
+
+if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$gone" ] || [ "$vanished" -gt 0 ]; then
   # Name the right Makefile target for the project actually being asserted on — a dev
   # failure telling you to run the prod recreate is a recipe for touching prod while
   # debugging dev.
