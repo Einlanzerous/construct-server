@@ -550,6 +550,21 @@ the platform owner has surfaced explicitly:
 - **Don't validate scenarios that can't happen** in internal code. Validate at
   system boundaries (user input, external APIs) and trust the rest.
 
+**A throwaway Postgres keeps its data in memory.** The image declares a volume, so
+one started without a mount leaves an anonymous volume on the box's disk unless it
+is removed with its volumes. In a workflow service, a script, a Makefile or a command
+typed by hand, mount a tmpfs on the data directory and remove with `docker rm -fv`:
+
+```sh
+docker run -d --rm --name <unique> \
+  --mount type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=1g \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1::5432 postgres:16.15-alpine
+docker rm -fv <unique>
+```
+
+That is the data path up to Postgres 17. Give the container a name of your own:
+other sessions share the box (SERV-344).
+
 ### 7a. DRY sweep on major work
 
 **Selective, not universal.** It applies to:
