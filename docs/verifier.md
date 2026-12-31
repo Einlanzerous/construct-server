@@ -174,8 +174,9 @@ probes from there — the same argument that put the delivery prober on the host
 
 Ports are the `DEV_*_PORT` variables in `docker-compose.dev.yml`
 (switchyard-dev `14002`, lyceum-dev `14005`, purser-dev `14006`, argosy-dev
-`18096`, paquebot-dev `14033`, postgres-dev `55432`). Paquebot refuses every `/api/`
-call in dev, so only its health and migrations can be verified there.
+`18096`, paquebot-dev `14033`, satlink-dev `14018`, postgres-dev `55432`). Paquebot and
+Satlink refuse every `/api/` call in dev, so only their health and migrations can be
+verified there.
 
 ## Validating a change to it
 

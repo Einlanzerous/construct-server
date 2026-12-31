@@ -21,8 +21,9 @@
 #   - Signet     — no SIGNET_API_TOKEN, so the connector self-disables. Dev must
 #                  not hold a handle on the credential vault.
 #   - CF Access  — no CF_ACCESS_* , so SSO stays off and login falls back to token
-#                  paste. Dev is reached through Access at the edge, not by
-#                  trusting an Access JWT internally.
+#                  paste. (satlink-dev will not boot without the pair, so it carries
+#                  a placeholder audience that no token can match.) Dev is reached
+#                  through Access at the edge, not by trusting an Access JWT internally.
 #   - GitHub     — no webhook secret, no poller PAT. Dev must never act on, or
 #                  write back to, real tickets and PRs.
 
@@ -68,9 +69,9 @@ services:
       # empty-password guard and skips the role rather than blanking it, which is
       # the right behaviour but leaves the service unable to connect.
       #
-      # Only the four services whose databases live here are listed (Paquebot has
-      # its own server below). The prod-only roles the shared script also tries to
-      # create (cook_book, centrifuge, authentik, interlock, amber, placard, since SERV-169
+      # Only the four services whose databases live here are listed (Paquebot and
+      # Satlink have their own servers below). The prod-only roles the shared script also
+      # tries to create (cook_book, centrifuge, authentik, interlock, amber, placard, since SERV-169
       # chronicle and asr, and since SERV-182 chronicle_tier1) have no password here and are
       # skipped loudly. That is correct: they are not part of the dev slice. Expect one
       # SKIPPING line per name in every dev deploy log; the count grows whenever init-db.sh gains a prod-only role, and that is not a fault.
@@ -343,6 +344,67 @@ services:
       - paquebot_dev_db_net
     mem_limit: 128m
 
+  # --- SATLINK (dev) ---
+  # Tracks `:dev`, the image Satlink's repo pushes on every merge to main (SERV-590).
+  # The fallback is `dev` and not `latest`: Satlink publishes no `:latest` at all.
+  #
+  # It gets the three settings it cannot boot without and nothing else. Every estate
+  # URL, token, log path and host mount prod gives it is left out, so its collectors
+  # report `unavailable` and it reads nothing from prod.
+  satlink-dev:
+    image: ghcr.io/einlanzerous/satlink:${DEV_SATLINK_TAG:-dev}
+    container_name: satlink-dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEV_SATLINK_PORT:-14018}:4018"
+    environment:
+      - PORT=4018
+      # No password: see postgres-paquebot-dev.
+      - DATABASE_URL=postgres://satlink@postgres-satlink-dev:5432/satlink?sslmode=disable
+      # Satlink refuses to boot without both. There is no dev Access application, so the
+      # audience is a placeholder no token can carry, and everything but /healthz is a 403.
+      # check-edge-auth.sh allows this exact value, in dev, on a service no router reaches.
+      # NEVER put prod's AUD here, or a prod browser token would open dev.
+      - CF_ACCESS_TEAM_DOMAIN=zero-gravity-industries.cloudflareaccess.com
+      - CF_ACCESS_AUD=dev-only-no-access-application
+      # Unset means the checked-in list of PROD services. An empty list turns the probe off.
+      - PROBE_TARGETS=[]
+    depends_on:
+      postgres-satlink-dev:
+        condition: service_healthy
+    networks:
+      - construct_dev_net
+      - satlink_dev_db_net
+    # No `healthcheck:` here, as in prod: the image has its own, which reads $PORT and
+    # checks the /healthz body.
+    stop_grace_period: 30s
+    mem_limit: 256m
+
+  # The same shape as postgres-paquebot-dev, for the reasons given there.
+  postgres-satlink-dev:
+    image: postgres:16.15-alpine@sha256:44c4ee9810eff91f7eab4d822642e01115b1a9eccce4bcbdde7604752d68eac6
+    container_name: postgres-satlink-dev
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    configs:
+      - source: satlink_dev_db_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    volumes:
+      - postgres_satlink_dev_data:/var/lib/postgresql/data
+    # Over TCP, not the socket: during first init the entrypoint runs a temporary server on
+    # the socket only, which must not count as healthy.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "satlink", "-d", "satlink"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - satlink_dev_db_net
+    mem_limit: 128m
+
   # ======================= THE DEV EDGE (SERV-93) =======================
   #
   # Dev's own edge, one tier down from prod's and sharing nothing with it. Three
@@ -576,6 +638,7 @@ volumes:
   argosy_dev_transcode:
   lyceum_dev_data:
   postgres_paquebot_dev_data:
+  postgres_satlink_dev_data:
 
 networks:
   # Nothing crosses between the dev and prod projects. Created by
@@ -646,13 +709,25 @@ networks:
     ipam:
       config:
         - subnet: 172.31.242.0/28
+  # The same for Satlink's (SERV-590).
+  satlink_dev_db_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.242.16/28
 
 # Runs once, when the database's volume is first created. Inline because a file under
 # `db/` or `config/` would trigger a PROD deploy. The service's role is an ordinary one, as
-# in prod: Paquebot refuses to start as a superuser.
+# in prod: Paquebot refuses to start as a superuser, and Satlink would otherwise pass in dev on
+# permissions it does not have in prod.
 configs:
   paquebot_dev_db_init:
     content: |
       CREATE ROLE paquebot WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
       CREATE DATABASE paquebot OWNER paquebot;
       REVOKE ALL ON DATABASE paquebot FROM PUBLIC;
+  satlink_dev_db_init:
+    content: |
+      CREATE ROLE satlink WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+      CREATE DATABASE satlink OWNER satlink;
+      REVOKE ALL ON DATABASE satlink FROM PUBLIC;

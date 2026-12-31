@@ -707,5 +707,30 @@ done
 world; planted_dev; ! active || printf '%s' "$SECOND" > "$TMP/planted/config/traefik-dev/dynamic/extra.yml"
 run_planted_dev "dev: a second dynamic config file -> red" 1 "FAIL  unread dynamic config file(s): extra.yml"
 
+section "check-edge-auth.sh a dev service with no Access application (SERV-590)"
+
+NO_APP="dev-only-no-access-application"
+SAT_AUD="      - CF_ACCESS_AUD=$NO_APP"
+
+world; planted_dev
+run_planted_dev "dev: the placeholder audience on an unrouted service -> green, said so" 0 \
+  "ok    satlink-dev: placeholder audience"
+
+world; planted_dev; subst docker-compose.dev.yml "$SAT_AUD" "      - CF_ACCESS_AUD=$OTHER_AUD"
+run_planted_dev "dev: any other unmapped audience -> red" 1 \
+  "FAIL  satlink-dev carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
+world; planted_dev; subst docker-compose.dev.yml "$SAT_AUD" "$SAT_AUD-2"
+run_planted_dev "dev: nearly the placeholder -> red" 1 \
+  "FAIL  satlink-dev carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
+world; planted_dev; subst $DEV_ROUTERS_REL "http://lyceum-dev:4005" "http://satlink-dev:4018"
+run_planted_dev "dev: the placeholder on a routed service -> red" 1 \
+  "FAIL  satlink-dev CF_ACCESS_AUD does not match the map entry for lyceum-dev.zerogravity.industries"
+
+world; planted; subst docker-compose.yml "      - POSTGRES_USER=paquebot_admin" "      - POSTGRES_USER=paquebot_admin"$'\n'"$SAT_AUD"
+run_planted "prod: the placeholder audience is not allowed -> red" 1 \
+  "FAIL  postgres-paquebot carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ]

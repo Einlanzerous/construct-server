@@ -253,8 +253,8 @@ the gate is what comes after.
   It catches a lost dispatch, and it is the only thing that moves argosy, which has no
   credential to send one. What each service tracks, what moves it and why 15 minutes are in
   `docs/dev-environment.md`, "How code gets into dev".*
-- *Paquebot joined dev in SERV-586, tracking a `dev` tag its repo pushes on every merge;
-  Satlink follows in SERV-590. **Lyceum and switchyard still track releases**, on purpose:
+- *Paquebot (SERV-586) and Satlink (SERV-590) joined dev, tracking a `dev` tag their repos
+  push on every merge. **Lyceum and switchyard still track releases**, on purpose:
   the gate page reads the version to promote from dev and needs an `X.Y.Z`. SERV-588 changes
   that, after SERV-442 and SWY-598. Until then a green `deploy-dev` run does not mean "dev is
   running what just merged" for those two.*
@@ -707,9 +707,9 @@ a container.
 
 ### What the prober can see today
 
-`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140. `paquebot` runs in dev
-since SERV-586 and is **not** probed yet, so `deploy-dev.yml` leaves it out of its reports
-(`UNPROBED_IN_DEV`). SERV-587 adds it.
+`switchyard`, `argosy`, `lyceum` and `purser`, since SERV-140. `paquebot` and
+`satlink` run in dev and are **not** probed yet, so `deploy-dev.yml` leaves them out of its
+reports (`UNPROBED_IN_DEV`). SERV-587 adds them.
 
 **"Since SERV-140" means configured, not applied.** `PROBE_TARGETS` is rendered
 into `/etc/delivery-prober/prober.env` by the `delivery_prober` role, and

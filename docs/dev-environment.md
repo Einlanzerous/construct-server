@@ -15,6 +15,7 @@ of `docs/delivery-pipeline.md` assumes exists.
 | Lyceum | `lyceum-dev` | 14005 | Completes the Purser triangle |
 | Purser | `purser-dev` | 14006 | Calls all three — the contract under test |
 | Paquebot | `paquebot-dev` + `postgres-paquebot-dev` | 14033 | Runs what just merged (SERV-586) |
+| Satlink | `satlink-dev` + `postgres-satlink-dev` | 14018 | Runs what just merged (SERV-590) |
 | Traefik | `traefik-dev` | — | Dev's own edge (SERV-93), `edge` profile |
 | Access guard | `cf-access-guard-dev` | — | Origin-side Access JWT validation, `edge` profile |
 | Tunnel | `cloudflared-dev` | — | Dev's own Cloudflare tunnel, `edge` profile |
@@ -42,12 +43,27 @@ show the mail screens.** Paquebot has no Cloudflare Access application in dev.
 To make the screens usable, add an Access application and a dev hostname (the four steps
 under "The dev edge").
 
+### Satlink: what dev can and cannot show
+
+The same limit: health and migrations, not the dashboard. It has no Access application in
+dev, so everything but `/healthz` answers 403.
+
+- **It reads nothing from prod.** It gets a database, a team domain and an audience, and no
+  estate URL, token, log or host mount. Its collectors report `unavailable`, apart from the
+  few that read the host's own memory, load, disk, GPU and temperatures. Its reachability
+  checks name prod containers it cannot resolve, so they always read as down.
+- **Its audience is a placeholder**, `dev-only-no-access-application`, which no token can
+  match. `check-edge-auth.sh` allows that exact value, in dev, on a service no router
+  reaches. Never put prod's audience there: a prod token would then open dev.
+- **It has its own Postgres**, in the same shape as Paquebot's, and stays out of the ledger
+  for the same reason.
+
 ## Isolation — what makes dev unable to touch prod
 
 Five properties, each asserted by `make dev-verify-isolation` rather than assumed:
 
 1. **Dev is on its own networks.** Dev containers attach to `construct_dev_net`,
-   `construct_dev_edge_net` and Paquebot's private database network only — never
+   `construct_dev_edge_net` and the two private database networks only — never
    `construct_net`, never `construct_edge_net`.
 2. **Dev has its own Postgres.** Not extra databases in the shared server. A dev
    migration cannot run against a prod database because there is no route and no
@@ -215,6 +231,7 @@ the dev `.env`, pulls, and runs the same `make dev-*` targets a human would:
 | argosy | `latest` | main's tip | the schedule alone |
 | purser | `latest` | main's tip | its dispatch on merge |
 | paquebot | `dev` | main's tip | its dispatch on merge |
+| satlink | `dev` | main's tip | its dispatch on merge |
 | lyceum | `latest` | the last **release** | the schedule, after a release |
 | switchyard | `latest` | the last **release** | its dispatch on release |
 
@@ -247,7 +264,7 @@ deployed), and `make dev-versions` into the run summary, so *what dev is running
 answerable from the run instead of by shelling in.
 
 `DEV_ENV_FILE` holds no GitHub PAT. The switchyard, argosy, lyceum and purser images are
-public. **Paquebot's is private**, and its pull uses the login that prod's
+public. **Paquebot's and Satlink's are private**, and their pull uses the login that prod's
 `deploy.yml` leaves in the runner user's Docker config on this host. If that login is
 missing or expired, the pull step fails with an auth error before anything is recreated;
 re-running `deploy.yml` logs in again.
@@ -262,6 +279,7 @@ DEV_ARGOSY_TAG=latest
 DEV_LYCEUM_TAG=latest
 DEV_PAQUEBOT_TAG=dev
 DEV_PURSER_TAG=latest
+DEV_SATLINK_TAG=dev
 DEV_SWITCHYARD_TAG=latest
 ```
 

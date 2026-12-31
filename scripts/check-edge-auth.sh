@@ -749,7 +749,14 @@ for proxy in list(container_hosts):
         if has_own_aud(dep):
             container_hosts.setdefault(dep, set()).update(container_hosts[proxy])
 
-checked, unresolved = 0, []
+# Satlink refuses to boot without CF_ACCESS_AUD and has no Access application in dev
+# (SERV-590). Its audience there is this placeholder: Cloudflare's tags are 64 hex
+# characters, so no token can ever carry it, and the service refuses everybody. Allowed only
+# as this exact value, only with --dev, and only on a container no gated router reaches: a
+# routed one falls through to the per-host comparison below and fails it.
+NO_APP_AUD = "dev-only-no-access-application"
+
+checked, unresolved, no_app = 0, [], []
 for svc_name in (compose_doc.get("services") or {}):
     for key, value in service_env(svc_name).items():
         if not AUD_KEY.match(key) or value is None:
@@ -762,6 +769,9 @@ for svc_name in (compose_doc.get("services") or {}):
             # No gated internal router points at this container. Fall back to the
             # old, weaker question rather than failing: a service may verify an
             # assertion in-process without being served through this edge at all.
+            if os.environ.get("DEV_EDGE") == "1" and aud == NO_APP_AUD:
+                no_app.append(svc_name)
+                continue
             unresolved.append((svc_name, key, aud))
             continue
         for h in sorted(own):
@@ -782,6 +792,8 @@ mapped_auds = set(aud_map.values())
 for svc_name, key, aud in unresolved:
     if aud not in mapped_auds:
         bad(f"{svc_name} carries {key} which is in no CF_ACCESS_AUD_MAP entry")
+if no_app:
+    print(f"  ok    {', '.join(sorted(no_app))}: placeholder audience, no Access application, so no token opens it")
 if checked:
     print(f"  ok    {checked} service-side AUD(s) match the map entry for their own host")
 if unresolved:
