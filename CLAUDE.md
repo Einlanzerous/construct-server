@@ -55,6 +55,9 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   or published port; `check-edge-auth.sh` ("owner-only hosts") fails if a host on the lock
   list gains a wider router or Paquebot a published port. Access policies are `purser access`'s. Its backup leaves out the mail copy and the mailbox
   sign-ins; a new table that holds mail goes in `config/backup/backup.conf`.
+- **Freeboard** has one route (FRBD-29), `freeboard.zerogravity.industries`, the same shape as
+  Paquebot's and with access logging off. No published port, and its MCP port never gets a
+  route; `check-edge-auth.sh` holds both. Its database is in `postgres-private`.
 - Host bind mounts for satlink and genzo use `create_host_path: false`; install the host
   side before a deploy that adds or recreates the service.
 

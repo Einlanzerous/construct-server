@@ -37,7 +37,7 @@ esac
 STUB
 chmod +x "$BIN/docker" "$BIN/journalctl"
 export CALLS_LOG="$CALLS" CANARY PATH="$BIN:$PATH"
-export DRV_satlink=journald DRV_purser=journald DRV_cf_access_guard=journald DRV_switchyard=journald DRV_traefik=journald DRV_heitan=journald DRV_paquebot=journald DRV_plimsoll_llm=json-file DRV_plimsoll=json-file
+export DRV_satlink=journald DRV_purser=journald DRV_cf_access_guard=journald DRV_switchyard=journald DRV_traefik=journald DRV_heitan=journald DRV_paquebot=journald DRV_freeboard=journald DRV_plimsoll_llm=json-file DRV_plimsoll=json-file
 
 echo "all expected"
 rc=0; bash "$SCRIPT" >"$T/out" 2>&1 || rc=$?
@@ -48,6 +48,7 @@ expect "wave C service is expected on journald by default" 'grep -q "ok    switc
 expect "wave D traefik is expected on journald by default" 'grep -q "ok    traefik: journald" "$T/out"'
 expect "heitan (journald from day one, SERV-268) is expected on journald by default" 'grep -q "ok    heitan: journald" "$T/out"'
 expect "paquebot (journald from day one, PAQ-18) is expected on journald by default" 'grep -q "ok    paquebot: journald" "$T/out"'
+expect "freeboard (journald from day one, FRBD-29) is expected on journald by default" 'grep -q "ok    freeboard: journald" "$T/out"'
 expect "journal count printed (3 lines)" 'grep -q "satlink: 3 lines" "$T/out"'
 expect "disk usage printed" 'grep -q "take up 2.7G" "$T/out"'
 expect "suppressed count printed (1)" 'grep -q "docker.service: 1" "$T/out"'

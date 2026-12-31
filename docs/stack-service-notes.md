@@ -35,8 +35,7 @@ never get a router, tunnel, public hostname or Access app.
 It holds two databases, each with its own role: `plimsoll` (port 4016, PLIM-7) and
 `freeboard` (FRBD-71). Neither role can connect to the other's database. They share the
 admin password, a restart, a Postgres upgrade and the network. Backups are a dump per
-database, so either can be restored alone. Plimsoll is the only client until Freeboard's
-service is added.
+database, so either can be restored alone. The two services are its only clients.
 
 **Adding a role to a cluster that already exists** takes a hand step, because the init
 script ran once, when the cluster was made. After the deploy that carries the new
@@ -65,6 +64,26 @@ abandoned request: treat it as health data and do not print it (Plimsoll invaria
 `scripts/check-plimsoll-sandbox.py` (CI, `plimsoll-sandbox.yml`) fails on a changed
 route, a changed port binding, or anything on the edge reaching `plimsoll-llm` or
 `postgres-private`.
+
+## Freeboard
+
+(FRBD-29). Household finances, port 4032, with its database in `postgres-private`. It is
+read-only: it moves no money and holds no credential that could.
+
+One public route, `freeboard.zerogravity.industries`, shaped as Paquebot's: the tunnel,
+Traefik's `internal` entrypoint, `cf-access-jwt`, the `Self-Only` Access policy, Purser's
+lock list, and the app verifying the assertion itself and admitting only
+`FREEBOARD_OWNER_EMAILS`. The router has access logging off, as Plimsoll's does. No
+published port, not even on loopback: every `/api/` request needs an Access assertion, so
+with the edge down the app can't be used from the box either. `check-edge-auth.sh` fails if
+a router or a published port widens it.
+
+Cloudflare terminates TLS, so what the app serves passes through its edge in readable form.
+**cloudflared's log can name a path or query** for a failing request: treat it as private.
+
+Off until their variables are set: the agents' MCP listener (for the gateway over
+`construct_net` only, never a router or a published port), the model behind Ask, and real
+accounts (FRBD-28).
 
 ## `plimsoll-llm`
 

@@ -211,3 +211,7 @@ POSTGRES_PAQUEBOT_PASSWORD
 PAQUEBOT_DB_PASSWORD
 PAQUEBOT_CREDENTIAL_KEY
 PAQUEBOT_OWNER_EMAILS
+
+# --- freeboard (FRBD-29): the owner allowlist. Blank refuses the container's boot. Its
+# database password is with postgres-private above. ---
+FREEBOARD_OWNER_EMAILS

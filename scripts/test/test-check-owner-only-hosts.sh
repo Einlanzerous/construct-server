@@ -54,7 +54,7 @@ run() {   # run <name> <want-exit> <needle>...
 
 echo "=== check-edge-auth.sh owner-only hosts (PAQ-30) ==="
 fresh
-run "the real config -> green" 0 "ok    owner-only hosts:" "ok    paquebot: only 4033 is routed"
+run "the real config -> green" 0 "ok    owner-only hosts:" "ok    paquebot: only 4033 is routed" "ok    freeboard: only 4032 is routed"
 
 fresh; add_router "    paquebot-wide:
       entryPoints:
@@ -236,6 +236,38 @@ fresh; subst $ROUTERS '    paquebot:
 ' ''
 run "the paquebot router removed -> red (a locked host with no router proves nothing)" 1 \
   "paquebot.zerogravity.industries: no http router names it"
+
+# Freeboard (FRBD-29).
+fresh; subst docker-compose.yml "    container_name: freeboard
+" "    container_name: freeboard
+    ports:
+      - \"127.0.0.1:4032:4032\"
+"
+run "freeboard publishes a port, even on loopback -> red" 1 "freeboard publishes a port"
+
+fresh; subst $ROUTERS '          - url: "http://freeboard:4032"' '          - url: "http://freeboard:4035"'
+run "the freeboard router sends to another port -> red" 1 "routes to freeboard on port 4035"
+
+fresh; subst $ROUTERS '      rule: "Host(`freeboard.zerogravity.industries`)"
+      service: freeboard
+      middlewares:
+        - cf-access-jwt
+      observability:
+        accessLogs: false' '      rule: "Host(`freeboard.zerogravity.industries`)"
+      service: freeboard
+      middlewares:
+        - cf-access-jwt'
+run "the freeboard router logs requests -> red" 1 "router freeboard reaches freeboard with access logging on"
+
+fresh; subst docker-compose.yml ",freeboard.zerogravity.industries," ","
+run "freeboard taken off Purser's lock list -> red" 1 "freeboard.zerogravity.industries is not on the purser lock list"
+
+fresh; add_router "    freeboard-direct:
+$PUBLIC_JWT
+      rule: \"Host(\`freeboard-direct.zerogravity.industries\`)\"
+      service: freeboard
+"
+run "a freeboard-direct host on public, same service -> red" 1 "http router freeboard-direct reaches freeboard"
 
 echo
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS case(s) FAILED"; exit 1; fi
