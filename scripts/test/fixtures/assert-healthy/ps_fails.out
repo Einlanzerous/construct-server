@@ -1,0 +1,5 @@
+Gave up waiting after 60s on: web(gone) amber(gone) container-list(unreadable)
+Reporting on current state — a `(stale)` entry means its healthcheck had not
+re-run yet, so its verdict may still change after this.
+
+exit=2

@@ -1,14 +1,15 @@
-name: assert-healthy check
+name: Assert-healthy check
 
-# SERV-566: scripts/assert-healthy.sh against a mock docker (scripts/test/assert-healthy-mock).
-# GitHub-hosted on purpose: it needs no daemon and no secret, and the repo's own runner is
-# the production host.
+# SERV-298: scripts/assert-healthy.sh, the post-deploy gate, against a scripted docker and a
+# virtual clock, and (SERV-566) its --failed-out file over a mock docker. Needs no daemon
+# and touches no host.
 
 on:
   push:
     branches: ["main"]
     paths:
       - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy.sh'
       - 'scripts/test/test-assert-healthy-failed-out.sh'
       - 'scripts/test/assert-healthy-mock/**'
       - 'scripts/test/fixtures/assert-healthy/**'
@@ -17,6 +18,7 @@ on:
   pull_request:
     paths:
       - 'scripts/assert-healthy.sh'
+      - 'scripts/test/test-assert-healthy.sh'
       - 'scripts/test/test-assert-healthy-failed-out.sh'
       - 'scripts/test/assert-healthy-mock/**'
       - 'scripts/test/fixtures/assert-healthy/**'
@@ -35,5 +37,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: assert-healthy.sh keeps its output and writes the failed-service file
-        run: make assert-healthy-test
+      - name: Passes a healthy stack and still fails a broken one
+        run: ./scripts/test/test-assert-healthy.sh
+
+      - name: Names the broken services in --failed-out and keeps its output
+        run: ./scripts/test/test-assert-healthy-failed-out.sh

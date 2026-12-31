@@ -46,7 +46,7 @@ on:
   # Ticket-keyed rather than deploy-keyed, and that is the honest shape today.
   # "Which ticket does this dev deploy verify?" has no reliable answer yet: dev
   # deploys SERVICE IMAGES, so the commits that matter are in the service repos,
-  # and the hourly cron moves whatever happened to publish. SERV-108's dispatch
+  # and the schedule moves whatever happened to publish. SERV-108's dispatch
   # payload (source repo + sha) is the seam that will resolve it; until something
   # populates a ticket key there, guessing one would verify the wrong ticket
   # silently, which is worse than asking.

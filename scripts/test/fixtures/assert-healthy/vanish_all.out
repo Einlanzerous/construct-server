@@ -1,0 +1,13 @@
+Gave up waiting after 60s on: 2-container(s)(unreadable)
+Reporting on current state — a `(stale)` entry means its healthcheck had not
+re-run yet, so its verdict may still change after this.
+
+healthy: 0   unhealthy: 0   not running: 0   starting: 0   no healthcheck: 0
+
+UNREADABLE: 2 listed container(s) could not be inspected, so their state is unknown.
+
+A working stack is the deploy's postcondition, so this is a failed deploy even
+though `up -d` succeeded. Investigate with:
+  docker logs <name> --tail 50
+  (cd <root> && docker compose -f docker-compose.yml up -d --no-deps --force-recreate <service>)
+exit=1

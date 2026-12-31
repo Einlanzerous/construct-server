@@ -146,6 +146,14 @@ drift-check:
 health-check:
 	DEPLOY_ROOT=$(DEPLOY_ROOT) ./scripts/assert-healthy.sh $(if $(failed_out),--failed-out $(failed_out)) $(svc)
 
+# assert-healthy.sh against a scripted docker and a virtual clock: that it passes a healthy
+# stack and still goes red over a broken one, and (SERV-566) that --failed-out names exactly
+# the broken services over a mock docker. Needs no daemon.
+# Usage: make assert-healthy-test
+assert-healthy-test:
+	@./scripts/test/test-assert-healthy.sh
+	@./scripts/test/test-assert-healthy-failed-out.sh
+
 # SATL-130: fail on a container that has neither a Docker health state nor a
 # `construct.unprobed: "<reason>"` label, over the construct-server, construct-server-dev
 # and argosy-acquisition projects, stopped containers included. Read-only. Exit 1 names the
@@ -211,12 +219,6 @@ runner-oom-recovery:
 # Real systemd and real OOM kills, on stand-in runners. About a minute.
 runner-oom-recovery-test:
 	@./scripts/test/test-runner-oom-recovery.sh
-
-# SERV-566: assert-healthy.sh against a mock docker (scripts/test/assert-healthy-mock): the
-# golden output with no flag, the --failed-out file and the unreadable-container report.
-# Never reaches the real daemon.
-assert-healthy-test:
-	@./scripts/test/test-assert-healthy-failed-out.sh
 
 # The SERV-58 push gate: run this repo's own format/lint checks the way the pre-push hook
 # would. Useful on its own, and the fastest way to see what the gate sees.

@@ -1,4 +1,4 @@
-Gave up waiting after 0s on: amber
+Gave up waiting after 60s on: amber
 Reporting on current state — a `(stale)` entry means its healthcheck had not
 re-run yet, so its verdict may still change after this.
 

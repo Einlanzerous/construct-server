@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Virtual clock for the assert-healthy tests: `date +%s` reads $MOCK_DOCKER_DIR/clock, and
+# sleep (beside this) advances it, so a 300s wait costs no time. Anything else is real date.
+if [ "$*" = "+%s" ]; then cat "${MOCK_DOCKER_DIR:?}/clock"; else exec "${REAL_DATE:?}" "$@"; fi

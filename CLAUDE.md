@@ -14,9 +14,10 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 
 - `docker-compose.yml` — the whole stack, one file.
 - `docker-compose.dev.yml` — the `construct-server-dev` project: an isolated copy of
-  switchyard/argosy/lyceum/purser with its own Postgres, network and edge. See
-  `docs/dev-environment.md`; drive it with `make dev-*`. `dev-versions.env` holds
-  `latest` for every service on purpose.
+  switchyard/argosy/lyceum/purser/paquebot/satlink with its own Postgres, network and edge.
+  See `docs/dev-environment.md`; drive it with `make dev-*`. `dev-versions.env` holds a
+  floating tag (`latest` or `dev`) for every service on purpose. Paquebot's dev copy must
+  never hold real mail: no credential key and no Microsoft app ID.
 - `docker-compose.comfyui.yml` + `services/comfyui/` — a third, separate compose project
   (`make comfy-*`), not deployed by CI. Rules in `services/comfyui/CLAUDE.md`.
 - `config/` — Traefik, CrowdSec, Copyparty config. `config/traefik-dev/` is the dev
@@ -143,9 +144,11 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
 - **Third-party images are pinned by digest** (`repo:tag@sha256:…`). A tag is not a pin.
   The three watchtower opt-ins (dozzle, datadog, watchtower) stay floating.
   Watchtower is opt-in and rolls no first-party image; adding a service does not opt it in.
-- **`postgres` is pinned by digest and recreating it breaks the Node services**
-  (switchyard, interlock-worker keep the old IP). Recover with `make force-recreate
-  svc=<svc>`; expect to after bumping the pin.
+- **`postgres` is pinned by digest, and a client on the `pg` library does not survive it
+  moving address** (interlock-web, interlock-worker). Both carry `restart: true` on their
+  `postgres` dependency, so an `up` that recreates postgres restarts them. `--no-deps` skips
+  that: after `make force-recreate svc=postgres`, force-recreate them too. A new service on
+  `pg` needs the same line. `docs/image-pins.md`.
 - **A promote or rollback pulls only what it repointed** (`scripts/deploy-scope.sh`; it
   refuses rather than guesses, and every refusal falls back to the full pull). Every other
   deploy pulls the whole stack. After a failed or cancelled deploy, a later scoped promote
@@ -263,8 +266,9 @@ configures still come up". Per-check notes (when, why, failure modes):
   pinned toolchain (what CI does); `cd pkg/cfaccess && go test ./...` is the fast loop.
 - `./scripts/check-compose-drift.sh [service]` after any mount or env change.
 - `make health-check` / `make dev-health-check` (`assert-healthy.sh`); also a deploy gate.
-  `failed_out=/abs/path` also writes the broken services' compose names there (SERV-566);
-  `make assert-healthy-test` after touching the script (mock docker, golden output).
+- `make assert-healthy-test` after touching `scripts/assert-healthy.sh`: it must still go red.
+  `make health-check failed_out=/abs/path` also writes the broken services' compose names
+  there (SERV-566; contract in the script's header).
 - `make assert-tokens` / `make dev-assert-tokens` after anything that changes the rendered
   environment; both deploys gate on it.
 - `make assert-env-keys` / `make dev-assert-env-keys` (`vault=1` to ask the vault) after a

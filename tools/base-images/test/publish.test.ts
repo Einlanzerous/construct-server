@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, beforeEach, describe, test } from "node:test";
 import { cleanup, MOCK, PUBLISH, run, tempDir, withMocks, write, type Env, type Result } from "./helpers.ts";
 
 // Every case here can fail: each refusal is checked against a branch that must stay untouched.
@@ -359,9 +359,8 @@ describe("publish", () => {
     // bare repo so the test sees which url the program chose, with no network.
     test("with only GITHUB_REPOSITORY set the remote is https://github.com/<it>.git", () => {
       const R = bare(`${T}/default-remote.git`);
-      const cfg = write(`${T}/default-remote.gitconfig`, `[url "${R}"]\n\tinsteadOf = https://github.com/example-owner/default-remote.git\n`);
       const log = `${T}/default-remote.log`;
-      const r = run(PUBLISH, [mkdoc(`${T}/defrem.json`, "2026-11-23T07:00:00Z")], withMocks({ ...GIT_ENV, GIT_CONFIG_GLOBAL: cfg, RUNNER_TEMP: runnerTemp, PUBLISH_GH_TOKEN: TOKEN, GITHUB_REPOSITORY: "example-owner/default-remote", SHIM_LOG: log }));
+      const r = run(PUBLISH, [mkdoc(`${T}/defrem.json`, "2026-11-23T07:00:00Z")], withMocks({ ...GIT_ENV, RUNNER_TEMP: runnerTemp, PUBLISH_GH_TOKEN: TOKEN, GITHUB_REPOSITORY: "example-owner/default-remote", SHIM_LOG: log, SHIM_REDIRECT_FROM: "https://github.com/example-owner/default-remote.git", SHIM_REDIRECT_TO: R }));
       assert.equal(r.rc, 0, r.err);
       assert.ok(readFileSync(log, "utf8").includes("https://github.com/example-owner/default-remote.git"));
       assert.notEqual(branchSha(R), "");
@@ -538,6 +537,46 @@ describe("publish", () => {
       assert.ok(pushes[1]?.some((a) => /^--force-with-lease=refs\/heads\/estate-results:[0-9a-f]{40}$/.test(a)), "a later publish must expect the fetched sha");
       for (const p of pushes) assert.ok(!p.includes("--force") && !p.includes("-f"), "a bare force");
     });
+  });
+
+  describe("the host's git config (SERV-373)", () => {
+    // Each case plants a config that sends the push to another repo and runs a hook. If the
+    // publisher's git reads it, the document lands in `elsewhere` or the hook leaves a file.
+    let config: string;
+    let R: string;
+    let elsewhere: string;
+    let ran: string;
+    let n = 0;
+    beforeEach(() => {
+      const D = `${T}/hostcfg${n++}`;
+      mkdirSync(D);
+      R = bare(`${D}/real.git`);
+      elsewhere = bare(`${D}/elsewhere.git`);
+      ran = `${D}/hook-ran`;
+      write(`${D}/hooks/pre-push`, `#!/bin/sh\ntouch "${ran}"\n`);
+      write(`${D}/hooks/pre-commit`, `#!/bin/sh\ntouch "${ran}"\n`);
+      chmodSync(`${D}/hooks/pre-push`, 0o755);
+      chmodSync(`${D}/hooks/pre-commit`, 0o755);
+      config = write(`${D}/home/.gitconfig`, `[core]\n\thooksPath = ${D}/hooks\n[url "${elsewhere}"]\n\tinsteadOf = ${R}\n`);
+      write(`${D}/home/git/config`, readFileSync(config, "utf8"));
+    });
+    const plain: Env = { GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_SYSTEM: undefined };
+    const sources: [string, () => Env][] = [
+      ["~/.gitconfig", () => ({ ...plain, HOME: dirname(config) })],
+      ["$XDG_CONFIG_HOME/git/config", () => ({ ...plain, HOME: T, XDG_CONFIG_HOME: dirname(config) })],
+      ["the system config", () => ({ ...plain, GIT_CONFIG_SYSTEM: config })],
+      ["$GIT_CONFIG_GLOBAL", () => ({ ...plain, GIT_CONFIG_GLOBAL: config })],
+      ["$GIT_CONFIG_COUNT", () => ({ ...plain, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "include.path", GIT_CONFIG_VALUE_0: config })],
+    ];
+    for (const [name, env] of sources) {
+      test(`${name} does not reach the publisher's git`, () => {
+        const r = publish(R, mkdoc(`${T}/hostcfg.json`, "2026-11-23T07:00:00Z"), env());
+        assert.equal(r.rc, 0, r.err);
+        assert.equal(branchSha(elsewhere), "", "the push was redirected");
+        assert.equal(existsSync(ran), false, "a host hook ran");
+        assert.notEqual(branchSha(R), "");
+      });
+    }
   });
 
   test("the mock git shim is inert without its variables", () => {

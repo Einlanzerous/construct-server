@@ -1,0 +1,16 @@
+healthy: 1   unhealthy: 0   not running: 0   starting: 0   no healthcheck: 1
+
+No healthcheck declared (not an error, but these cannot be seen to fail):
+  - web-2
+
+RESTARTED while this was watching (restart count at the first look -> now):
+  - web (0 -> 2)
+      log line of web
+A crash loop looks like this whatever its status says. If it restarted once while
+a dependency came up and has recovered, run the check again.
+
+A working stack is the deploy's postcondition, so this is a failed deploy even
+though `up -d` succeeded. Investigate with:
+  docker logs <name> --tail 50
+  make force-recreate svc=<name>   # --no-deps is baked in (SERV-63)
+exit=1

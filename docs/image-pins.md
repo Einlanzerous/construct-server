@@ -59,13 +59,13 @@ not the digest, before concluding anything about what code is deployed.** A
 digest comparison alone will invent version drift that does not exist, which
 matters for the delivery ledger and for rollback, where "is this the same code"
 is the whole question.
-**Dev pins separately, to `latest`, and that is not an oversight** (SERV-97).
+**Dev pins separately, to floating tags, and that is not an oversight** (SERV-97).
 `dev-versions.env` is a second file with a `DEV_` prefix on every variable, every value
-`latest`. Dev's job is to run what just merged; sharing prod's variable names would mean
+`latest` or `dev`. Dev's job is to run what just merged; sharing prod's variable names would mean
 a misplaced prod `.env` silently pins dev to prod's versions, where distinct names make
 that inert. Note that **a floating tag is not a floating container**: the image string
 never changes, so compose sees no drift and `up -d` alone moves nothing however far main
-has gone. Dev advances only on a `pull`, which is what `deploy-dev.yml` does hourly.
+has gone. Dev advances only on a `pull`, which is what `deploy-dev.yml` does on every dispatch and every 15 minutes.
 **Signet pins in `versions-host.env`, and the separate file is forced rather than
 chosen** (SERV-130). It is the one first-party service that is a host binary under
 systemd, so it has no image, no registry tag and no compose service.
@@ -144,19 +144,27 @@ a failing deploy is not fixed by deleting the check.
 
 ## `postgres`
 
-**`postgres` is pinned by digest, and recreating it breaks the Node services**
-(SERV-102). Every first-party service depends on the one postgres container, so
+**`postgres` is pinned by digest, and recreating it can break clients on the `pg` library**
+(SERV-102, SERV-299). Every first-party service depends on the one postgres container, so
 it has the largest blast radius in the stack — and under the old floating
 `16-alpine` tag it was recreated whenever upstream published, on a
 `docker compose pull` aimed at something else entirely. When that happened on
 2026-08-15 postgres moved to a new address on `construct_net` and **switchyard and
 interlock-worker never recovered**: Go's drivers re-resolve DNS per connection
-attempt, but Node/Bun's `pg-pool` caches the container IP and retries the dead one
-forever. The split is by runtime, not by service. Recovery is
-`make force-recreate svc=<svc>` — a plain `make recreate` is a no-op, because the
-container spec has not changed. Bumping the pin is a real upgrade, not a
-version-string edit: expect to force-recreate the Node services afterwards until
-they re-resolve on error (SWY-267, ITLK-30). Third-party *leaf* images still float
+attempt, but `pg` keeps the address it first resolved and retries the dead one forever.
+It only shows when the address moves: on 2026-12-25 postgres came back on the same one
+and nothing broke.
+
+The split is by client library, not runtime. Drilled 2026-12-31 with a throwaway postgres
+moved to a new address: `pg` (interlock-web, interlock-worker) never recovered, while
+postgres.js (satlink's copy; switchyard uses the same library) and Prisma (cook_book) did.
+So the two interlock services carry `restart: true` on their `postgres` dependency, and any
+`docker compose up` that recreates postgres stops and starts them around it, the deploy's
+included. An `up` that leaves postgres alone does not touch them. `--no-deps` turns it off,
+so after `make force-recreate svc=postgres` run `make force-recreate svc=<svc>` for both; a
+plain `make recreate` is a no-op, because the container spec has not changed. A new service
+on `pg` needs the same line. Bumping the pin is still a real upgrade, not a version-string
+edit. Third-party *leaf* images still float
 by design; postgres is pinned because it is shared.
 **A digest, not a patch tag** — `16.15-alpine` is itself mutable, and upstream had
 already rebuilt it (prod ran `sha256:44c4ee98…` while the tag pointed at

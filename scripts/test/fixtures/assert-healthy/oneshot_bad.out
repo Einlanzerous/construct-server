@@ -2,7 +2,7 @@ healthy: 1   unhealthy: 0   not running: 1   starting: 0   no healthcheck: 0
 
 NOT RUNNING:
   - init (exited)
-      last log line of a2
+      log line of a2
 
 A working stack is the deploy's postcondition, so this is a failed deploy even
 though `up -d` succeeded. Investigate with:

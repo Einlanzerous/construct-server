@@ -672,6 +672,7 @@ services:
       retries: 3
       start_period: 10s
 
+  # --- COOK BOOK (recipes) ---
   cook_book:
     image: ghcr.io/einlanzerous/cook_book:${COOK_BOOK_TAG:-latest}
     container_name: cook_book
@@ -1980,7 +1981,12 @@ services:
     networks:
       - construct_net
     depends_on:
-      - postgres
+      # `restart: true`: when an `up` recreates postgres, compose restarts this too. The `pg`
+      # client keeps the address it first resolved, so it never finds a postgres that moved
+      # (SERV-299). Not `service_healthy`: see the healthcheck on postgres (SATL-134).
+      postgres:
+        condition: service_started
+        restart: true
     healthcheck:
       # /healthz is public and answers 503 when postgres cannot be reached; bun is in
       # the image, so no extra tools. Read the body, not just the status: below
@@ -2025,7 +2031,10 @@ services:
     networks:
       - construct_net
     depends_on:
-      - postgres
+      # As on interlock-web: `pg` does not follow a postgres that moved (SERV-299).
+      postgres:
+        condition: service_started
+        restart: true
     healthcheck:
       # The worker had no healthcheck at all until SERV-102. That is how it sat dead for
       # an hour on 2026-08-15 and was found by grepping a dependent's logs rather than
@@ -2965,9 +2974,13 @@ services:
     # (SERV-408). Without it, the only way in was a tunnel to the container's IP, which
     # changes on every redeploy. A literal like SEXTANT_PORT below, and the two must
     # be equal. The web bundle holds no figure about one person: the image's web build
-    # defines none. What a LAN reader sees is the served digest, meaning posting
-    # ranges and comp verdict words. SXT-95 narrows that shape before any wider
-    # audience (the SXT-94 edge hostname, the SXT-100 MCP through Heitan).
+    # defines none. What a LAN reader sees, with no sign-in (sextant 0.16):
+    #   - the digest: postings with the pay range each one prints, and comp verdicts in
+    #     words (SXT-95). Its rejected list carries reasons and no range;
+    #   - /api/v1/applications: every application with its dates, state and note, and the
+    #     removed ones with the reason;
+    #   - /api/v1/marks, and the digest's `record` block: each role mark with its reason.
+    # A note or reason that may hold a pay figure is served empty.
     ports:
       - "4015:4015"
     environment:

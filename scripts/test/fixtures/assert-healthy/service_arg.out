@@ -2,6 +2,7 @@ healthy: 1   unhealthy: 1   not running: 0   starting: 0   no healthcheck: 0
 
 UNHEALTHY:
   - api-1
+      probe output of api-1
 
 A working stack is the deploy's postcondition, so this is a failed deploy even
 though `up -d` succeeded. Investigate with:

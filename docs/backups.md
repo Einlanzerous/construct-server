@@ -103,6 +103,19 @@ The mail is a copy the provider still has, and `desk` is append-only, so a messa
 deleted from the mailbox could otherwise live on there. `sync_state` has to go with it:
 restored bookmarks beside empty tables would mean the old mail is never fetched.
 
+### Tables with a dump of their own (SERV-499)
+
+`BACKUP_TABLE_DUMPS_<LABEL>` in `backup.conf` lists `database:schema.table` entries that
+get a data-only dump as well, named `<database>.<schema>.<table>.dump` beside the
+database's own and in the same snapshot. The rules for entries are the ones above. If the
+dump does not come out, the rest is still backed up and the run fails. `make
+backup-status` lists the age and size of the last one that reached the hub.
+
+Only Alembic's `triage` table is listed: the owner's keep and dismiss decisions, which
+ingesting the links again cannot rebuild. To restore it, take
+`alembic.public.triage.dump` out of a `shared` snapshot and follow Alembic's
+`docs/triage-backup.md`.
+
 ## Docker volumes (SERV-254)
 
 One volume is backed up: `construct-server_catenary_media`, Catenary's uploaded chat media, which is not in Postgres. It is configured in `BACKUP_VOLUMES` as `volume-name:label:gid` and snapshotted under the tag `catenary-media`.
