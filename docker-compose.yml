@@ -672,6 +672,7 @@ services:
       retries: 3
       start_period: 10s
 
+  # --- COOK BOOK (recipes) ---
   cook_book:
     image: ghcr.io/einlanzerous/cook_book:${COOK_BOOK_TAG:-latest}
     container_name: cook_book
@@ -2965,9 +2966,13 @@ services:
     # (SERV-408). Without it, the only way in was a tunnel to the container's IP, which
     # changes on every redeploy. A literal like SEXTANT_PORT below, and the two must
     # be equal. The web bundle holds no figure about one person: the image's web build
-    # defines none. What a LAN reader sees is the served digest, meaning posting
-    # ranges and comp verdict words. SXT-95 narrows that shape before any wider
-    # audience (the SXT-94 edge hostname, the SXT-100 MCP through Heitan).
+    # defines none. What a LAN reader sees, with no sign-in (sextant 0.16):
+    #   - the digest: postings with the pay range each one prints, and comp verdicts in
+    #     words (SXT-95). Its rejected list carries reasons and no range;
+    #   - /api/v1/applications: every application with its dates, state and note, and the
+    #     removed ones with the reason;
+    #   - /api/v1/marks, and the digest's `record` block: each role mark with its reason.
+    # A note or reason that may hold a pay figure is served empty.
     ports:
       - "4015:4015"
     environment:
