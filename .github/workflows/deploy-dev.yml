@@ -47,6 +47,7 @@ run-name: >-
 #   argosy      latest      main's tip            the schedule alone
 #   purser      latest      main's tip            its dispatch on merge
 #   paquebot    dev         main's tip            its dispatch on merge
+#   satlink     dev         main's tip            its dispatch on merge
 #   lyceum      dev         main's tip            its dispatch on merge
 #   switchyard  dev         main's tip            its dispatch on merge
 #
@@ -385,7 +386,7 @@ jobs:
         # main has moved. A floating tag is not a floating container.
         #
         # No GHCR login step, and DEV_ENV_FILE stays free of a GitHub PAT. But
-        # paquebot is a PRIVATE package, so its pull relies on the login deploy.yml leaves in
+        # paquebot and satlink are PRIVATE packages, so their pull relies on the login deploy.yml leaves in
         # the runner user's Docker config on this host. If that login is gone or expired
         # this step fails with an auth error, before anything is recreated: re-run
         # deploy.yml from the Actions tab, which logs in again. The other images are public.
@@ -506,9 +507,9 @@ jobs:
           # Services Switchyard tracks and the dev prober does NOT watch yet (SERV-586).
           # delivery-reportable.sh would report them, because the inventory knows them from
           # prod, and a report nothing observes is a red "claimed, not confirmed" row for
-          # ever. SERV-587 gives the prober the target and empties this list; the prober
+          # ever. SERV-587 gives the prober the targets and empties this list; the prober
           # must be applied on the host FIRST.
-          UNPROBED_IN_DEV: paquebot
+          UNPROBED_IN_DEV: paquebot satlink
           DISPATCH_IMAGE: ${{ github.event.client_payload.image }}
           DISPATCH_VERSION: ${{ github.event.client_payload.version }}
         run: |

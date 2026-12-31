@@ -14,7 +14,7 @@ the pointer is on the rule. Cross-service delivery design is `docs/delivery-pipe
 
 - `docker-compose.yml` — the whole stack, one file.
 - `docker-compose.dev.yml` — the `construct-server-dev` project: an isolated copy of
-  switchyard/argosy/lyceum/purser/paquebot with its own Postgres, network and edge.
+  switchyard/argosy/lyceum/purser/paquebot/satlink with its own Postgres, network and edge.
   See `docs/dev-environment.md`; drive it with `make dev-*`. `dev-versions.env` holds a
   floating tag (`latest` or `dev`) for every service on purpose. Paquebot's dev copy must
   never hold real mail: no credential key and no Microsoft app ID.

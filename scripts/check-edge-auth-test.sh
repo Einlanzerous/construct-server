@@ -20,54 +20,65 @@
 # The prod edge, apart from the SERV-391 section, which also runs --dev --config-only
 # against a copy of the dev files. Dev's live half needs a dev stack and is not run.
 #
-# Usage: ./scripts/check-edge-auth-test.sh   (or: make edge-auth-test)
+# Usage: ./scripts/check-edge-auth-test.sh             (or: make edge-auth-test)
+#        ./scripts/check-edge-auth-test.sh <section>   one section, by its number
+#
+# With no argument the sections run side by side, each in its own process with its own
+# temp directory, and their output is printed in order.
 
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SECTIONS="$(grep -c '^section "' "${BASH_SOURCE[0]}")"   # counted, so a new section cannot be left out
+ONLY="${1:-}"
+if [ -z "$ONLY" ]; then
+  LOGS="$(mktemp -d)"; trap 'rm -rf "$LOGS"' EXIT
+  pids=()
+  for n in $(seq "$SECTIONS"); do bash "${BASH_SOURCE[0]}" "$n" > "$LOGS/$n" 2>&1 & pids+=($!); done
+  failed=""
+  for n in $(seq "$SECTIONS"); do
+    wait "${pids[$((n - 1))]}" || failed="$failed $n"
+    cat "$LOGS/$n"; echo
+  done
+  awk '/^[0-9]+ passed, [0-9]+ failed$/ { p += $1; f += $3 } END { printf "all sections: %d passed, %d failed\n", p, f }' "$LOGS"/*
+  [ -z "$failed" ] || { echo "red section(s):$failed" >&2; exit 1; }
+  exit 0
+fi
+case "$ONLY" in [1-9]) [ "$ONLY" -le "$SECTIONS" ] ;; *) false ;; esac \
+  || { echo "usage: check-edge-auth-test.sh [1-$SECTIONS]" >&2; exit 2; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# TWO FIXTURES, DERIVED FROM THE REAL COMPOSE SO NEITHER DEPENDS ON ITS STATE AT ONE MOMENT.
-# $RAW_COMPOSE is heitan before the owner's commit (SERV-268): its audience back to the
-# `__HEITAN_ACCESS_AUD__` placeholder in both places and no backend reading it. The cases that
-# are ABOUT the placeholder, about a missing reader, and SERV-266's stand-in gateway start there.
-# $TMP/real is the edge once every placeholder is replaced: each `__<SVC>_ACCESS_AUD__` swapped
-# for a synthetic tag (never a real one) and heitan's backends given that tag, which is the state
-# the owner's steps produce. The edge-gating cases run against it. Since SERV-268 merged, the
-# real compose already is that shape with a real tag; the fixtures normalise both directions.
+# TWO FIXTURES, DERIVED FROM THE REAL COMPOSE. Both swap heitan's real audience out, and
+# neither names a service, so a new gateway reader needs no edit here (SERV-584: the suite
+# listed the readers by hand, sextant became one, and setup stopped before any case ran).
+# $TMP/real is the shipped shape under a synthetic tag: heitan's audience is replaced
+# wherever it appears, its readers included. The edge-gating cases run against it.
+# $RAW_COMPOSE is heitan before the owner's commit (SERV-268): its audience is the
+# `__HEITAN_ACCESS_AUD__` placeholder and no backend reads it. The cases that are ABOUT the
+# placeholder, about a missing reader, and SERV-266's stand-in gateway start there.
 RAW_COMPOSE="$TMP/raw-compose.yml"
-python3 - "$REPO/docker-compose.yml" "$RAW_COMPOSE" <<'PYEND'
-import re, sys
-s = open(sys.argv[1]).read()
-own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=([0-9a-f]{64})$", s, re.M)
-if own:
-    s = s.replace(own.group(1), "__HEITAN_ACCESS_AUD__")
-    s = re.sub(r"^      - CF_ACCESS_GATEWAY_AUD=__HEITAN_ACCESS_AUD__\n", "", s, flags=re.M)
-assert "CF_ACCESS_GATEWAY_AUD=" not in "".join(l for l in s.splitlines(True) if not l.lstrip().startswith("#")), \
-    "raw fixture: a gateway reader other than heitan's is in the compose; extend this normalisation"
-open(sys.argv[2], "w").write(s)
-PYEND
 REAL="$TMP/real"
 mkdir -p "$REAL/scripts" "$REAL/config/traefik/dynamic"
 cp "$REPO/scripts/check-edge-auth.sh" "$REAL/scripts/"
 cp "$REPO/config/traefik/traefik.yml" "$REAL/config/traefik/"
 cp "$REPO/config/traefik/dynamic/routers.yml" "$REAL/config/traefik/dynamic/"
-python3 - "$RAW_COMPOSE" "$REAL/docker-compose.yml" <<'PYEND'
+python3 - "$REPO/docker-compose.yml" "$RAW_COMPOSE" "$REAL/docker-compose.yml" <<'PYEND' || { echo "setup: could not build the compose fixtures" >&2; exit 2; }
 import hashlib, re, sys
-raw = open(sys.argv[1]).read()
+src, raw_out, real_out = sys.argv[1:4]
+s = open(src).read()
+own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=([0-9a-f]{64})$", s, re.M)
+assert own, "heitan carries no literal HEITAN_CF_ACCESS_AUD in the compose"
+s = s.replace(own.group(1), "__HEITAN_ACCESS_AUD__")
 def tag(m):   # one distinct, synthetic 64-hex tag per placeholder name
     return hashlib.sha256(m.group(0).encode()).hexdigest()
-real = re.sub(r"__[A-Z0-9_]+_ACCESS_AUD__", tag, raw)
-# The same tag (heitan's own) on every backend reader (switchyard-mcp, switchyard, cook_book), as the owner's commit puts it.
-own = re.search(r"^\s*-\s*HEITAN_CF_ACCESS_AUD=(\S+)$", real, re.M)
-if own:
-    for anchor in ("      - CF_ACCESS_MCP_AUD=", "      - MCP_CF_ACCESS_AUD=",
-                   "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries\n"):
-        assert real.count(anchor) == 1, anchor
-        line = f"      - CF_ACCESS_GATEWAY_AUD={own.group(1)}\n"
-        real = real.replace(anchor, anchor + line if anchor.endswith("\n") else line + anchor)
-open(sys.argv[2], "w").write(real)
+open(real_out, "w").write(re.sub(r"__[A-Z0-9_]+_ACCESS_AUD__", tag, s))
+reader = r"^ +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD="
+raw, n = re.subn(reader + r"__HEITAN_ACCESS_AUD__\n", "", s, flags=re.M)
+assert n, "no service in the compose reads heitan's audience"
+left = re.findall(reader + r".*$", raw, re.M)
+assert not left, f"a gateway reader carries something other than heitan's audience: {left}"
+open(raw_out, "w").write(raw)
 PYEND
 CHECK="${CHECK:-$REAL/scripts/check-edge-auth.sh}"
 PLANT_COMPOSE="$REAL/docker-compose.yml"
@@ -162,25 +173,30 @@ TEAM="$(cat "$TMP/base/team")"
 printf '%s\n' commonplace.zerogravity.industries > "$TMP/base/mixed"
 AUD="$(sed -n 's/.*kid=\([0-9a-f]*\).*/\1/p' "$TMP/base/public/$HOST")"
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; OUT=""; SECTION=0
+# section <title> -- starts the next one. Outside the section asked for, neither the cases
+# nor the helpers that build their fixtures do anything.
+section() { SECTION=$((SECTION + 1)); OUT=""; ! active || printf '=== %s ===\n' "$1"; }
+active()  { [ "$SECTION" = "$ONLY" ]; }
 ok()  { printf '  \033[32mok\033[0m   %s\n' "$1"; PASS=$((PASS + 1)); }
 bad() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; printf '%s\n' "$OUT" | sed 's/^/       | /'; FAIL=$((FAIL + 1)); }
 
 # run <case> <expected rc> <needle>... — the world for this case is $TMP/case, mutated by
 # the caller first; every needle must appear in the output, verbatim.
 run() {
+  active || return 0
   local name="$1" want="$2"; shift 2
   OUT="$(PATH="$BIN:$PATH" FIX="$TMP/case" "$CHECK" 2>&1)"; local rc=$?
   local missing=""
-  for needle in "$@"; do printf '%s' "$OUT" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  for needle in "$@"; do [[ $OUT == *"$needle"* ]] || missing="$missing [$needle]"; done
   if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
   elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
   else ok "$name"; fi
 }
-world() { rm -rf "$TMP/case"; cp -r "$TMP/base" "$TMP/case"; }
-say() { printf '%s\n' "$1" > "$TMP/case/public/$HOST"; }
+world() { active || return 0; rm -rf "$TMP/case"; cp -r "$TMP/base" "$TMP/case"; }
+say() { active || return 0; printf '%s\n' "$1" > "$TMP/case/public/$HOST"; }
 
-echo "=== check-edge-auth.sh edge-gating cases (SERV-171) ==="
+section "check-edge-auth.sh edge-gating cases (SERV-171)"
 
 world
 run "every host gated, audiences match -> green, both claims stated" 0 \
@@ -217,20 +233,20 @@ run "answered by something that is neither Access nor the guard -> red" 1 \
   "FAIL  edge: $HOST answered 502"
 
 world
-rm "$TMP/case/public/$HOST"
+rm -f "$TMP/case/public/$HOST"
 run "edge unreachable is not a pass -> red" 1 "FAIL  edge: could not reach https://$HOST/healthz"
 
 world
-printf 'HTTP/2 401\nwww-authenticate: Bearer realm="OAuth", error="invalid_token"\n' > "$TMP/case/public/$HOST.nohtml"
+! active || printf 'HTTP/2 401\nwww-authenticate: Bearer realm="OAuth", error="invalid_token"\n' > "$TMP/case/public/$HOST.nohtml"
 run "a host that 401s non-browsers must be asked as a browser -> green" 0 \
   "ok    edge: $HOST is gated by Access"
 
-echo
-echo "=== check-edge-auth.sh -direct guard (CANT-284) ==="
+section "check-edge-auth.sh -direct guard (CANT-284)"
 
 # The guard reads the router file from REPO_ROOT, which is derived from the script's own
 # location, so each case runs a COPY of the script beside a mutated copy of the config.
 planted() {
+  active || return 0
   rm -rf "$TMP/planted"; mkdir -p "$TMP/planted/scripts" "$TMP/planted/config/traefik/dynamic"
   cp "$REPO/scripts/check-edge-auth.sh" "$TMP/planted/scripts/"
   cp "$REPO/config/traefik/traefik.yml" "$TMP/planted/config/traefik/"
@@ -239,6 +255,7 @@ planted() {
 }
 # Remove one middleware line from one named router.
 strip_mw() {
+  active || return 0
   python3 - "$TMP/planted/config/traefik/dynamic/routers.yml" "$1" "$2" <<'PYEND'
 import re, sys
 path, router, mw = sys.argv[1:4]
@@ -255,10 +272,11 @@ open(path, "w").write("\n".join(out))
 PYEND
 }
 run_planted() {
+  active || return 0
   local name="$1" want="$2"; shift 2
   OUT="$(PATH="$BIN:$PATH" FIX="$TMP/case" "$TMP/planted/scripts/check-edge-auth.sh" --config-only 2>&1)"; local rc=$?
   local missing=""
-  for needle in "$@"; do printf '%s' "$OUT" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  for needle in "$@"; do [[ $OUT == *"$needle"* ]] || missing="$missing [$needle]"; done
   if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
   elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
   else ok "$name"; fi
@@ -266,23 +284,22 @@ run_planted() {
 
 world
 planted
-run_planted "the real config: every -direct router carries both middlewares -> green" 0 \
-  "-direct router(s) carry crowdsec-bouncer and strip-cf-access"
+run_planted "the real config: every public router carries both middlewares -> green" 0 \
+  "public router(s) carry crowdsec-bouncer and strip-cf-access"
 
 planted; strip_mw catenary-public strip-cf-access
 run_planted "strip-cf-access removed from catenary-public -> red, naming the router and middleware" 1 \
-  "FAIL  -direct router catenary-public lacks strip-cf-access"
+  "FAIL  public router catenary-public lacks strip-cf-access"
 
 planted; strip_mw catenary-public-auth crowdsec-bouncer
 run_planted "crowdsec-bouncer removed from catenary-public-auth -> red" 1 \
-  "FAIL  -direct router catenary-public-auth lacks crowdsec-bouncer"
+  "FAIL  public router catenary-public-auth lacks crowdsec-bouncer"
 
 planted; strip_mw chronicle-public strip-cf-access
 run_planted "the guard covers the older direct hosts too -> red for chronicle-public" 1 \
-  "FAIL  -direct router chronicle-public lacks strip-cf-access"
+  "FAIL  public router chronicle-public lacks strip-cf-access"
 
-echo
-echo "=== check-edge-auth.sh mixed host: gated on /auth/sso, public elsewhere (COOK-41) ==="
+section "check-edge-auth.sh mixed host: gated on /auth/sso, public elsewhere (COOK-41)"
 
 # The real routers.yml and the real exemption list now carry the split (COOK-41 router
 # split), so the mixed shape is the one under test as shipped, not a planted copy. The
@@ -290,6 +307,7 @@ echo "=== check-edge-auth.sh mixed host: gated on /auth/sso, public elsewhere (C
 # every mutation below pass for the wrong reason.
 CB_HOST="commonplace.zerogravity.industries"
 split_cook_book() {
+  active || return 0
   grep -qF 'cook-login:' "$TMP/planted/config/traefik/dynamic/routers.yml" \
     && grep -qF 'cook-public:' "$TMP/planted/config/traefik/dynamic/routers.yml" \
     && grep -qF '"cook-public":' "$TMP/planted/scripts/check-edge-auth.sh" \
@@ -297,6 +315,7 @@ split_cook_book() {
 }
 # Edit one planted file: <relative path> <old> <new>.
 subst() {
+  active || return 0
   python3 - "$TMP/planted/$1" "$2" "$3" <<'PYEND'
 import sys
 p, old, new = sys.argv[1:4]
@@ -307,15 +326,16 @@ PYEND
 }
 ROUTERS_REL=config/traefik/dynamic/routers.yml
 run_planted_live() {
+  active || return 0
   local name="$1" want="$2"; shift 2
   OUT="$(PATH="$BIN:$PATH" FIX="$TMP/case" "$TMP/planted/scripts/check-edge-auth.sh" 2>&1)"; local rc=$?
   local missing=""
-  for needle in "$@"; do printf '%s' "$OUT" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  for needle in "$@"; do [[ $OUT == *"$needle"* ]] || missing="$missing [$needle]"; done
   if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
   elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
   else ok "$name"; fi
 }
-mixed_world() { world; printf '%s\n' "$CB_HOST" > "$TMP/case/mixed"; planted; split_cook_book; }
+mixed_world() { world; ! active || printf '%s\n' "$CB_HOST" > "$TMP/case/mixed"; planted; split_cook_book; }
 
 mixed_world
 run_planted_live "the intended mixed shape -> green, config and live (gated path 302)" 0 \
@@ -362,16 +382,15 @@ mixed_world; subst $ROUTERS_REL $'      priority: 1000\n      service: cook_book
 run_planted "cook-login with no explicit priority -> red" 1 \
   "has no explicit integer priority"
 
-mixed_world; printf 'HTTP/2 200\nserver: cloudflare\n' > "$TMP/case/public/$CB_HOST.authsso"
+mixed_world; ! active || printf 'HTTP/2 200\nserver: cloudflare\n' > "$TMP/case/public/$CB_HOST.authsso"
 run_planted_live "gated-path probe gets the SPA's 200 instead of the 302 -> red" 1 \
   "FAIL  edge: $CB_HOST/auth/sso answered 200 instead of the Access 302"
 
-mixed_world; printf 'HTTP/2 404\nserver: cloudflare\n' > "$TMP/case/public/$CB_HOST.authsso"
+mixed_world; ! active || printf 'HTTP/2 404\nserver: cloudflare\n' > "$TMP/case/public/$CB_HOST.authsso"
 run_planted_live "gated-path probe gets Traefik's unrouted 404 instead of the 302 -> red" 1 \
   "FAIL  edge: $CB_HOST/auth/sso answered 404 instead of the Access 302"
 
-echo
-echo "=== check-edge-auth.sh the estate MCP gateway's audience (SERV-266) ==="
+section "check-edge-auth.sh the estate MCP gateway's audience (SERV-266)"
 
 # These cases plant their OWN gateway and readers (a stand-in host), so they start from the
 # pre-replacement compose ($RAW_COMPOSE: heitan on its placeholder, no backend reading it)
@@ -399,7 +418,7 @@ readers() { # <switchyard> <switchyard-mcp> <chronicle> -- each a full "KEY=VALU
 world; planted
 run_planted "no service reads a gateway audience (today) -> green, and nothing said about it" 0 \
   "Edge auth (SERV-106)"
-if printf '%s' "$OUT" | grep -qi "gateway audience"; then
+if grep -qi "gateway audience" <<<"$OUT"; then
   bad "no reader, yet the output mentions a gateway audience"
 fi
 
@@ -433,7 +452,7 @@ run_planted "the gateway audience also in chronicle's web list -> red, naming it
   "also in chronicle.CHRONICLE_CF_ACCESS_AUD"
 
 world; planted
-CHR_AUD="$(sed -n 's/^ *- CHRONICLE_CF_ACCESS_AUD=\([0-9a-f]*\)$/\1/p' "$TMP/planted/docker-compose.yml")"
+CHR_AUD="$(sed -n 's/^ *- CHRONICLE_CF_ACCESS_AUD=\([0-9a-f]*\)$/\1/p' "$RAW_COMPOSE")"
 readers "CF_ACCESS_GATEWAY_AUD=$CHR_AUD" "CF_ACCESS_GATEWAY_AUD=$CHR_AUD" "CHRONICLE_CF_ACCESS_GATEWAY_AUD=$CHR_AUD"
 run_planted "the readers agree on chronicle's own web AUD as the gateway's -> red" 1 \
   "FAIL  chronicle reads the gateway audience as one of its own web/MCP audiences" \
@@ -456,8 +475,7 @@ run_planted "one reader passed through from the env file -> NOTE, the rest still
   "NOTE  gateway audience reader(s) whose value is not in the tracked compose: chronicle.CHRONICLE_CF_ACCESS_GATEWAY_AUD" \
   "ok    2 reader(s) agree on the gateway audience"
 
-echo
-echo "=== check-edge-auth.sh heitan: placeholder audiences and its backends' readers (SERV-268) ==="
+section "check-edge-auth.sh heitan: placeholder audiences and its backends' readers (SERV-268)"
 
 # The raw compose carries heitan's placeholder; the realised one carries a synthetic tag and
 # every backend reading it. Every case here is one mutation of one of the two.
@@ -465,12 +483,30 @@ HT_HOST="heitan.zerogravity.industries"
 PH="__HEITAN_ACCESS_AUD__"
 HT_AUD="$(sed -n 's/^ *- HEITAN_CF_ACCESS_AUD=\(.*\)$/\1/p' "$REAL/docker-compose.yml")"
 [ "${#HT_AUD}" -eq 64 ] || { echo "setup: could not read heitan's realised audience" >&2; exit 2; }
+# How many services read it, counted rather than typed, so adding one is not an edit here.
+READERS="$(grep -cE '^ +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD=' "$REAL/docker-compose.yml")"
+READERS_OK="ok    $READERS backend reader(s) accept heitan's own audience"
+# set_reader <service> [<value>] -- change one service's gateway audience, or remove the line.
+set_reader() {
+  active || return 0
+  python3 - "$TMP/planted/docker-compose.yml" "$@" <<'PYEND'
+import re, sys
+path, svc, value = sys.argv[1], sys.argv[2], (sys.argv[3:] or [None])[0]
+s = open(path).read()
+block = re.search(rf"^  {re.escape(svc)}:\n(?:(?:    .*|\s*|  #.*)\n)*", s, re.M)
+assert block, f"no service {svc}"
+new, n = re.subn(r"^( +- [A-Z0-9_]*CF_ACCESS_GATEWAY_AUD=).*\n",
+                 lambda m: "" if value is None else m.group(1) + value + "\n", block.group(0), flags=re.M)
+assert n == 1, f"{svc} has {n} gateway reader lines, expected 1"
+open(path, "w").write(s[:block.start()] + new + s[block.end():])
+PYEND
+}
 
 PLANT_COMPOSE="$REPO/docker-compose.yml"
 world; planted
-run_planted "the real compose as shipped -> green, no placeholder, both backends read heitan's tag" 0 \
-  "ok    3 backend reader(s) accept heitan's own audience"
-if printf '%s' "$OUT" | grep -q 'PEND  placeholder'; then bad "the shipped compose still carries a placeholder"; fi
+run_planted "the real compose as shipped -> green, no placeholder, every backend reads heitan's tag" 0 \
+  "$READERS_OK"
+if grep -q 'PEND  placeholder' <<<"$OUT"; then bad "the shipped compose still carries a placeholder"; fi
 
 PLANT_COMPOSE="$RAW_COMPOSE"
 world; planted
@@ -488,11 +524,11 @@ run_planted_live "a deploy (live) on the placeholder -> red, naming both places"
 PLANT_COMPOSE="$REAL/docker-compose.yml"
 world; planted
 run_planted_live "a deploy (live) once both are replaced and the backends read it -> green" 0 \
-  "ok    3 backend reader(s) accept heitan's own audience" "ok    edge: $HT_HOST is gated by Access"
+  "$READERS_OK" "ok    edge: $HT_HOST is gated by Access"
 
 world; planted
-run_planted "no placeholder anywhere -> no PEND" 0 "ok    3 backend reader(s) accept heitan's own audience"
-if printf '%s' "$OUT" | grep -q 'PEND  placeholder'; then bad "a real audience was reported as a placeholder"; fi
+run_planted "no placeholder anywhere -> no PEND" 0 "$READERS_OK"
+if grep -q 'PEND  placeholder' <<<"$OUT"; then bad "a real audience was reported as a placeholder"; fi
 
 # Only the map entry replaced: the map says one thing and the service another.
 PLANT_COMPOSE="$RAW_COMPOSE"
@@ -503,22 +539,22 @@ run_planted "the map entry replaced but heitan's own variable not -> red (check 
 
 # A real audience and a backend that does not accept it: the silent-and-green failure.
 PLANT_COMPOSE="$REAL/docker-compose.yml"
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - MCP_CF_ACCESS_AUD=" "      - MCP_CF_ACCESS_AUD="
+world; planted; set_reader switchyard-mcp
 run_planted "real audience, switchyard-mcp does not read it -> red, naming the reader and the value" 1 \
   "FAIL  heitan forwards to switchyard but switchyard-mcp carries no CF_ACCESS_GATEWAY_AUD" \
   "Set the gateway audience on switchyard-mcp to HEITAN_CF_ACCESS_AUD ($HT_AUD)"
 
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - CF_ACCESS_MCP_AUD=" "      - CF_ACCESS_MCP_AUD="
+world; planted; set_reader switchyard
 run_planted "real audience, the Switchyard API does not read it -> red (the one that 401s at the exchange)" 1 \
   "FAIL  heitan forwards to switchyard but switchyard carries no CF_ACCESS_GATEWAY_AUD"
 
 # Commonplace (COOK-52): cook_book is the one reader for that backend, and its listener is off
-# without the tag. The line sits after PUBLIC_ORIGIN in the fixture.
-world; planted; subst docker-compose.yml "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries"$'\n'"      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n' "      - PUBLIC_ORIGIN=https://commonplace.zerogravity.industries"$'\n'
+# without the tag.
+world; planted; set_reader cook_book
 run_planted "real audience, cook_book does not read it -> red, naming the reader" 1 \
   "FAIL  heitan forwards to commonplace but cook_book carries no CF_ACCESS_GATEWAY_AUD"
 
-world; planted; subst docker-compose.yml "      - CF_ACCESS_GATEWAY_AUD=$HT_AUD"$'\n'"      - CF_ACCESS_MCP_AUD=" "      - CF_ACCESS_GATEWAY_AUD=$OTHER_AUD"$'\n'"      - CF_ACCESS_MCP_AUD="
+world; planted; set_reader switchyard "$OTHER_AUD"
 run_planted "the API reads a different tag than heitan presents -> red, both shown" 1 \
   "FAIL  switchyard CF_ACCESS_GATEWAY_AUD is not heitan's own audience (HEITAN_CF_ACCESS_AUD)" \
   "switchyard: $OTHER_AUD" "heitan: $HT_AUD"
@@ -529,21 +565,13 @@ run_planted "heitan naming its own audience with the reader suffix -> red" 1 \
   "FAIL  heitan is deployed but carries no literal HEITAN_CF_ACCESS_AUD"
 
 # Sextant (SERV-412, SXT-100): sextant is the one reader for that backend (its MCP listener and
-# the API are one container). The shipped compose names no sextant URL, so each case plants it.
-SX_URL=$'      - HEITAN_BACKEND_SEXTANT_URL=http://sextant:4022/mcp\n'
-SX_AUD=$'      - SEXTANT_CF_ACCESS_GATEWAY_AUD='"$HT_AUD"$'\n'
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-run_planted "real audience, a sextant URL, sextant does not read it -> red, naming the reader" 1 \
+# the API are one container), under a variable name with its own prefix.
+world; planted; set_reader sextant
+run_planted "real audience, sextant does not read it -> red, naming the reader" 1 \
   "FAIL  heitan forwards to sextant but sextant carries no CF_ACCESS_GATEWAY_AUD" \
   "Set the gateway audience on sextant to HEITAN_CF_ACCESS_AUD ($HT_AUD)"
 
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"$SX_AUD"
-run_planted "a sextant URL and sextant reads heitan's audience -> green, four readers" 0 \
-  "ok    4 backend reader(s) accept heitan's own audience"
-
-world; planted; subst docker-compose.yml "      - HEITAN_BACKEND_SWITCHYARD_URL=" "$SX_URL      - HEITAN_BACKEND_SWITCHYARD_URL="
-subst docker-compose.yml "      - SEXTANT_PORT=4015"$'\n' "      - SEXTANT_PORT=4015"$'\n'"      - SEXTANT_CF_ACCESS_GATEWAY_AUD=$OTHER_AUD"$'\n'
+world; planted; set_reader sextant "$OTHER_AUD"
 run_planted "sextant reads a different tag than heitan presents -> red, both shown" 1 \
   "FAIL  sextant SEXTANT_CF_ACCESS_GATEWAY_AUD is not heitan's own audience (HEITAN_CF_ACCESS_AUD)" \
   "sextant: $OTHER_AUD" "heitan: $HT_AUD"
@@ -563,14 +591,14 @@ world; planted; strip_mw heitan cf-access-jwt
 run_planted "heitan's router loses cf-access-jwt -> red" 1 \
   "FAIL  internal routers with no cf-access-jwt middleware: heitan"
 
-echo
-echo "=== check-edge-auth.sh a router naming no entryPoints (SERV-391) ==="
+section "check-edge-auth.sh a router naming no entryPoints (SERV-391)"
 
 # Traefik serves such a router on the default entrypoints, and every selection in the
 # script that goes by entrypoint skips it. Each case plants one on an otherwise sound
 # config, so the SERV-391 line is the only thing that can have turned it red.
 DEV_ROUTERS_REL=config/traefik-dev/dynamic/routers.yml
 planted_dev() {
+  active || return 0
   rm -rf "$TMP/planted"; mkdir -p "$TMP/planted/scripts" "$TMP/planted/config/traefik-dev/dynamic"
   cp "$REPO/scripts/check-edge-auth.sh" "$TMP/planted/scripts/"
   cp "$REPO/config/traefik-dev/traefik.yml" "$TMP/planted/config/traefik-dev/"
@@ -578,10 +606,11 @@ planted_dev() {
   cp "$REPO/docker-compose.dev.yml" "$TMP/planted/"
 }
 run_planted_dev() {
+  active || return 0
   local name="$1" want="$2"; shift 2
   OUT="$(PATH="$BIN:$PATH" FIX="$TMP/case" "$TMP/planted/scripts/check-edge-auth.sh" --dev --config-only 2>&1)"; local rc=$?
   local missing=""
-  for needle in "$@"; do printf '%s' "$OUT" | grep -qF -- "$needle" || missing="$missing [$needle]"; done
+  for needle in "$@"; do [[ $OUT == *"$needle"* ]] || missing="$missing [$needle]"; done
   if [ "$rc" -ne "$want" ]; then bad "$name: exit $rc, expected $want"
   elif [ -n "$missing" ]; then bad "$name: output lacks$missing"
   else ok "$name"; fi
@@ -620,7 +649,7 @@ world; planted; subst $ROUTERS_REL $'    placard:\n      entryPoints:\n        -
 run_planted "prod: an exempt router is not excused -> red" 1 "$RED http:placard"
 
 world; planted
-printf '\ntcp:\n  routers:\n    ghost-tcp:\n      rule: "HostSNI(`*`)"\n      service: ghost\n' >> "$TMP/planted/$ROUTERS_REL"
+! active || printf '\ntcp:\n  routers:\n    ghost-tcp:\n      rule: "HostSNI(`*`)"\n      service: ghost\n' >> "$TMP/planted/$ROUTERS_REL"
 run_planted "prod: a tcp router with no entryPoints -> red" 1 "$RED tcp:ghost-tcp"
 
 world; planted_dev
@@ -632,6 +661,76 @@ run_planted_dev "dev: no entryPoints key, no cf-access-jwt -> red, naming the ro
 world; planted_dev; add_router $DEV_ROUTERS_REL ghost "entryPoints: []" 'rule: "Host(`switchyard-dev.zerogravity.industries`)"' "service: switchyard-dev" "middlewares: [cf-access-jwt]"
 run_planted_dev "dev: gated, but an empty entryPoints list -> still red" 1 "$RED http:ghost"
 
-echo
+section "check-edge-auth.sh routers and files outside every selection (SERV-405)"
+
+GATED="middlewares: [cf-access-jwt]"
+for ep in traefik ping; do
+  world; planted; add_router $ROUTERS_REL ghost "entryPoints: [$ep]" "$GHOST_RULE" "service: ghost"
+  run_planted "prod: a router on \`$ep\` -> red, naming it" 1 "FAIL  http router ghost is on \`$ep\`"
+done
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints: [internal, traefik]" "$GHOST_RULE" "service: ghost" "$GATED"
+run_planted "prod: gated on internal, and on \`traefik\` as well -> red" 1 "FAIL  http router ghost is on \`traefik\`"
+
+world; planted
+! active || printf '\ntcp:\n  routers:\n    ghost-tcp:\n      entryPoints: [internal]\n      rule: "HostSNI(`*`)"\n      service: ghost\n' >> "$TMP/planted/$ROUTERS_REL"
+run_planted "prod: a tcp router on \`internal\` cannot carry the middleware -> red" 1 "FAIL  tcp router ghost-tcp"
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints: [public]" "$GHOST_RULE" "service: ghost"
+run_planted "prod: a tunneled host on \`public\`, ungated -> red" 1 \
+  "FAIL  public router ghost lacks crowdsec-bouncer, strip-cf-access" \
+  "FAIL  public router ghost names tunneled host(s) $HOST"
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints: [public]" "$GHOST_RULE" "service: ghost" "middlewares: [crowdsec-bouncer, strip-cf-access]"
+run_planted "prod: the same with both public middlewares is still a way round Access -> red" 1 \
+  "FAIL  public router ghost names tunneled host(s) $HOST"
+
+world; planted; add_router $ROUTERS_REL ghost "entryPoints: [public]" 'rule: "HostRegexp(`.+`)"' "service: ghost" "middlewares: [crowdsec-bouncer, strip-cf-access]"
+run_planted "prod: a public router that forwards for any host -> red" 1 \
+  "FAIL  public router ghost does not name its host"
+
+SECOND=$'http:\n  routers:\n    ghost:\n      entryPoints: [internal]\n      '"$GHOST_RULE"$'\n      service: ghost\n'
+for f in extra.yml extra.yaml extra.toml nested/extra.yml; do
+  world; planted; ! active || mkdir -p "$TMP/planted/config/traefik/dynamic/nested"
+  ! active || printf '%s' "$SECOND" > "$TMP/planted/config/traefik/dynamic/$f"
+  run_planted "prod: a second dynamic config file, $f -> red, naming it" 1 "FAIL  unread dynamic config file(s): $f"
+done
+
+world; planted; ! active || echo note > "$TMP/planted/config/traefik/dynamic/README.md"
+run_planted "prod: a file Traefik does not load -> green" 0 "ok    routers.yml is the only dynamic config file"
+
+for ep in traefik ping public; do
+  world; planted_dev; add_router $DEV_ROUTERS_REL ghost "entryPoints: [$ep]" 'rule: "Host(`switchyard-dev.zerogravity.industries`)"' "service: switchyard-dev"
+  run_planted_dev "dev: a router on \`$ep\` -> red" 1 "FAIL  http router ghost is on \`$ep\`"
+done
+
+world; planted_dev; ! active || printf '%s' "$SECOND" > "$TMP/planted/config/traefik-dev/dynamic/extra.yml"
+run_planted_dev "dev: a second dynamic config file -> red" 1 "FAIL  unread dynamic config file(s): extra.yml"
+
+section "check-edge-auth.sh a dev service with no Access application (SERV-590)"
+
+NO_APP="dev-only-no-access-application"
+SAT_AUD="      - CF_ACCESS_AUD=$NO_APP"
+
+world; planted_dev
+run_planted_dev "dev: the placeholder audience on an unrouted service -> green, said so" 0 \
+  "ok    satlink-dev: placeholder audience"
+
+world; planted_dev; subst docker-compose.dev.yml "$SAT_AUD" "      - CF_ACCESS_AUD=$OTHER_AUD"
+run_planted_dev "dev: any other unmapped audience -> red" 1 \
+  "FAIL  satlink-dev carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
+world; planted_dev; subst docker-compose.dev.yml "$SAT_AUD" "$SAT_AUD-2"
+run_planted_dev "dev: nearly the placeholder -> red" 1 \
+  "FAIL  satlink-dev carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
+world; planted_dev; subst $DEV_ROUTERS_REL "http://lyceum-dev:4005" "http://satlink-dev:4018"
+run_planted_dev "dev: the placeholder on a routed service -> red" 1 \
+  "FAIL  satlink-dev CF_ACCESS_AUD does not match the map entry for lyceum-dev.zerogravity.industries"
+
+world; planted; subst docker-compose.yml "      - POSTGRES_USER=paquebot_admin" "      - POSTGRES_USER=paquebot_admin"$'\n'"$SAT_AUD"
+run_planted "prod: the placeholder audience is not allowed -> red" 1 \
+  "FAIL  postgres-paquebot carries CF_ACCESS_AUD which is in no CF_ACCESS_AUD_MAP entry"
+
 echo "$PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ]

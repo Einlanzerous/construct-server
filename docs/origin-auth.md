@@ -59,8 +59,16 @@ failure, not a skip. It asks **as a browser** (`Accept: text/html`) because `mcp
 Managed OAuth and answers a bare request `401` rather than redirecting. The closing
 summary states the two claims separately. `make edge-auth-test` proves the check can still
 go red, against stubbed `docker`/`curl` — a host with no application cannot be made on the
-real edge without breaking prod. `deploy.yml` runs it as a post-deploy gate; locally it is
-`make edge-auth-check`. The guard is the one first-party image **built on the box**
+real edge without breaking prod. `owner-only-check.yml` runs it on any PR that touches the
+script, the compose files or the Traefik config (SERV-584).
+
+The script reads one dynamic config file and, in it, http routers on `internal` and `public`.
+Anything else is refused, not ignored (SERV-405): a second `.yml`/`.yaml`/`.toml` under the
+dynamic directory, a tcp or udp router, a router on `traefik` or `ping` (or on `public` in
+dev), and a `public` router that lacks `crowdsec-bouncer` or `strip-cf-access`, does not name
+its host, or names a tunneled one. A deny-all-only router is exempt from the last rule.
+
+`deploy.yml` runs it as a post-deploy gate; locally it is `make edge-auth-check`. The guard is the one first-party image **built on the box**
 rather than pinned (stdlib-only Go, no deps), so `deploy.yml` builds it explicitly —
 `up -d` alone would keep running a stale image without complaint. Its image carries
 `org.opencontainers.image.revision`, stamped at build time from
