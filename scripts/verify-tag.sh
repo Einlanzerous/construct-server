@@ -3,8 +3,9 @@
 #
 # The pre-flight for promote and rollback (SERV-78, SERV-79). Repointing a pin to a tag
 # the registry does not carry is not caught by anything else: versions.env would be
-# valid, `docker compose config` would be valid, deploy.yml's assertion only rejects
-# `:latest` and empty — and the deploy would then fail at `docker compose pull`, after
+# valid, `docker compose config` would be valid, deploy.yml's assertion only checks that
+# the pin is a numbered release (scripts/assert-release-pins.sh) — and the deploy would
+# then fail at `docker compose pull`, after
 # the commit is already on main. Rollback is the case that matters, since it runs when
 # prod is already broken and a "rollback" that fails to pull leaves it broken with a bad
 # pin now committed.
@@ -87,9 +88,11 @@ if [ -n "$missing" ]; then
   err
   err "Check the tag really published. A major.minor pin needs the release's publish"
   err "workflow to have actually run for it — SERV-125 is the case where it never had,"
-  err "for either of the two services that were pinned by sha as a result. If you are"
-  err "pinning a sha, the forms differ: argosy tagged 'sha-<short>', drydock the full"
-  err "40-char commit sha with no prefix (see versions.env)."
+  err "for either of the two services that were pinned by sha as a result."
+  err
+  err "Production takes numbered releases only (SERV-604): X.Y or X.Y.Z. promote.yml"
+  err "refuses anything else before it gets here, so a sha or a branch tag such as 'dev'"
+  err "is not an option, a rollback included."
   exit 1
 fi
 

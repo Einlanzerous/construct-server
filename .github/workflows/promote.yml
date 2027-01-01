@@ -124,7 +124,7 @@ on:
           - switchyard
           - trestle
       version:
-        description: "Target tag — major.minor (1.11). signet takes a FULL release tag (v1.9.1), satlink a full version (0.11.0). A rollback must name an older version than the current pin"
+        description: "Target tag — a numbered release only (SERV-604): major.minor (1.11) or major.minor.patch (1.11.2), never dev, latest or a sha. signet takes a FULL release tag (v1.9.1), satlink a full version (0.11.0). A rollback must name an older version than the current pin"
         required: true
         type: string
       kind:
@@ -178,6 +178,12 @@ concurrency:
 jobs:
   # Which environment `repoint` waits on. The names and the service list live only in
   # tools/promote-gate-app/src/gate.ts, so the job and the gate check cannot disagree.
+  #
+  # It also refuses a version that is not a numbered release (SERV-604): production never
+  # runs a branch build such as `dev`. Here, and not in `repoint`, because this job runs
+  # before the approval wait, so nobody is asked to approve a pin that would be refused.
+  # The one definition is tools/promote-gate-app/src/release.ts; it covers promote and
+  # rollback alike, and signet's `v` and satlink's full version.
   route:
     runs-on: self-hosted
     timeout-minutes: 10
@@ -196,11 +202,12 @@ jobs:
         with:
           node-version: 24
 
-      - name: Choose the environment
+      - name: Choose the environment, and refuse a version that is not a numbered release
         id: route
         env:
           KIND: ${{ inputs.kind }}
           SERVICE: ${{ inputs.service }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           node -e 'if (parseInt(process.versions.node, 10) < 24) { console.error(`Error: needs Node 24, found ${process.version}`); process.exit(1); }'

@@ -32,6 +32,10 @@ The deployed `.env` is still the one complete environment compose reads:
 Makefile targets, `check-compose-drift.sh` and a bare `docker compose` on the box
 all resolve the same values. The pins land below a marker comment in that file and
 are **regenerated every deploy** — editing them on the host is lost without warning.
+**Production takes numbered releases only (SERV-604).** A pin is `X.Y` or `X.Y.Z`: never `dev`,
+`latest` or a sha. `promote.yml` refuses anything else for promote and rollback, before the
+approval wait, and `deploy.yml` refuses a hand-edited pin of any other shape.
+
 **A service is sha-pinned only when its repo publishes no semver image**, and no
 service is any more — every pin tracks major.minor. argosy and drydock were
 the last two, and the reason was never that they had no releases — they cut them
