@@ -383,6 +383,7 @@ jobs:
         run: ./scripts/delivery-facts.sh > "/tmp/dev-delivery-before-${{ github.run_id }}.txt" || rm -f "/tmp/dev-delivery-before-${{ github.run_id }}.txt"
 
       - name: Pull the images dev tracks
+        id: dev-pull
         # This is what actually moves dev forward, and it is not optional. Dev tracks floating
         # tags, so the image STRING in the compose file never changes — compose compares
         # that string, sees no drift, and `up -d` alone is a no-op no matter how many times
@@ -396,6 +397,7 @@ jobs:
         run: make dev-pull
 
       - name: Deploy the dev stack
+        id: dev-up
         # `make dev-up`, NOT a bare `docker compose up -d`, and the target's three steps are
         # not collapsible. `depends_on: service_healthy` only waits for Postgres to accept
         # connections; it says nothing about whether the per-service DATABASES exist, and
@@ -412,7 +414,11 @@ jobs:
         # catches the case that matters here — a service that crash-looped or exited — and
         # names the ones that cannot be seen to fail. A shorter timeout than prod's 300s:
         # dev has no `start_period: 15m` service to wait out.
-        run: make dev-health-check
+        # SERV-567: the names of what is broken, for the ledger step to report; the same path
+        # expression the `reportable` step reads. Under runner.temp, keyed by run and attempt.
+        env:
+          RF_VERDICT_FILE: ${{ runner.temp }}/unhealthy-${{ github.run_id }}-${{ github.run_attempt }}.txt
+        run: make dev-health-check failed_out="$RF_VERDICT_FILE"
 
       - name: Assert dev is still isolated from prod
         id: dev-isolation
@@ -516,6 +522,20 @@ jobs:
           UNPROBED_IN_DEV: ""
           DISPATCH_IMAGE: ${{ github.event.client_payload.image }}
           DISPATCH_VERSION: ${{ github.event.client_payload.version }}
+          # Everything the run block reads from the workflow comes in here (SERV-567), so
+          # tools/delivery-report/test can execute the block itself. Status-check functions
+          # (`cancelled()`, `always()`) are not allowed in `env:`: they would make the
+          # workflow invalid and stop it loading. Dev has no scoped promote and no tier-1 audit.
+          RF_PULL_OUTCOME: ${{ steps.dev-pull.outcome }}
+          RF_UP_OUTCOME: ${{ steps.dev-up.outcome }}
+          RF_HEALTH_OUTCOME: ${{ steps.dev-health.outcome }}
+          RF_ISOLATION_OUTCOME: ${{ steps.dev-isolation.outcome }}
+          RF_EDGE_AUTH_OUTCOME: ${{ steps.dev-edge-auth.outcome }}
+          RF_JOB_STATUS: ${{ job.status }}
+          RF_EVENT: ${{ github.event_name }}
+          RF_BASELINE: /tmp/dev-delivery-before-${{ github.run_id }}.txt
+          RF_VERDICT_FILE: ${{ runner.temp }}/unhealthy-${{ github.run_id }}-${{ github.run_attempt }}.txt
+          RF_OUT: ${{ runner.temp }}/reportable-${{ github.run_id }}-${{ github.run_attempt }}.txt
         run: |
           set -uo pipefail
 
@@ -531,12 +551,21 @@ jobs:
           # workflow could plausibly break — its own header says so — so a run that
           # goes red on it must not write `succeeded` to the ledger.
           status=succeeded
-          if [ "${{ steps.dev-health.outcome }}" != "success" ] \
-            || [ "${{ steps.dev-isolation.outcome }}" != "success" ] \
-            || [ "${{ steps.dev-edge-auth.outcome }}" = "failure" ]; then
+          if [ "$RF_HEALTH_OUTCOME" != "success" ] \
+            || [ "$RF_ISOLATION_OUTCOME" != "success" ] \
+            || [ "$RF_EDGE_AUTH_OUTCOME" = "failure" ]; then
             status=failed
           fi
           echo "status=${status}" >> "$GITHUB_OUTPUT"
+
+          # A CANCELLED RUN REPORTS NOTHING, on either branch (SERV-567). Checked before the
+          # success/failure split because `status` above tests dev-edge-auth for `failure`
+          # only, so a run cancelled during or after it still reads `succeeded` and would
+          # report what it moved as a finished deploy. The prober observes what is running.
+          if [ "$RF_JOB_STATUS" = "cancelled" ]; then
+            echo "The run was cancelled — nothing is reported."
+            exit 0
+          fi
 
           # A SCHEDULED tick does not report a successful move (SERV-121).
           #
@@ -555,7 +584,7 @@ jobs:
           # racing anything and a human triggering it IS provenance; and a tick whose
           # deploy FAILED is the one row with no substitute, so failures still report
           # on every path.
-          if [ "$status" = "succeeded" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$status" = "succeeded" ] && [ "$RF_EVENT" = "schedule" ]; then
             echo "Scheduled tick, deploy succeeded — the prober covers what moved; no claim to add."
             exit 0
           fi
@@ -572,17 +601,29 @@ jobs:
           # digest or the container id — and then only what the ledger tracks. An
           # scheduled tick that pulled nothing produces no lines and writes no row.
           #
-          # On FAILURE the filter is dropped: a broken dev tier is not a no-op, and
-          # the run may have died before anything was recreated, so "what moved" is
-          # exactly the question that has no answer then.
+          # On FAILURE the filter is not merely dropped (SERV-567): a failed run reports only a
+          # service it can NAME, through tools/delivery-report: what `dev-health` listed as
+          # broken and, only when the pull or the up failed with no health verdict, what
+          # `--since` says was recreated. A failure that names no service (isolation,
+          # edge-auth, env guard, a pull that failed before `up`) reports nothing.
+          : > "$RF_OUT"
           if [ "$status" = "failed" ]; then
-            echo "Dev deploy failed — reporting every tracked service, not just what moved."
-            noise="$(reportable 2>&1 >/tmp/dev-reportable.txt || true)"
+            echo "Dev deploy failed — reporting only the services this run can name."
+            nodev="$(node --version 2>/dev/null || true)"
+            nodemajor="${nodev#v}"; nodemajor="${nodemajor%%.*}"
+            if ! [ "${nodemajor:-0}" -ge 24 ] 2>/dev/null; then
+              # Not in the top-of-job tools check: a reporting dependency must never fail a deploy.
+              echo "::warning::node 24 or later is not on PATH (found: ${nodev:-none}) — a failed run reports no services."
+            elif ! node tools/delivery-report/src/failed.ts; then
+              echo "::warning::tools/delivery-report failed — reporting nothing."
+              : > "$RF_OUT"
+            fi
+            noise=""
           else
-            noise="$(reportable --since "/tmp/dev-delivery-before-${{ github.run_id }}.txt" 2>&1 >/tmp/dev-reportable.txt || true)"
+            noise="$(reportable --since "$RF_BASELINE" 2>&1 >"$RF_OUT" || true)"
           fi
           printf '%s\n' "$noise"
-          lines="$(cat /tmp/dev-reportable.txt 2>/dev/null || true)"
+          lines="$(cat "$RF_OUT" 2>/dev/null || true)"
 
           # THE DISPATCH MATCH IS RESOLVED BEFORE THE EMPTY-LIST EXIT.
           #
@@ -597,7 +638,9 @@ jobs:
           enriched=""
           if [ -n "${DISPATCH_IMAGE:-}" ] && [ -n "${DISPATCH_VERSION:-}" ]; then
             match="$(printf '%s\n' "$lines" | grep -x -- "${DISPATCH_IMAGE}=${DISPATCH_VERSION}" || true)"
-            if [ -z "$match" ]; then
+            # Only on a success: unfiltered, this names every tracked service, and on a failed
+            # run a healthy dispatched service would get a `failed` row from it (SERV-567).
+            if [ -z "$match" ] && [ "$status" = "succeeded" ]; then
               match="$(reportable 2>/dev/null \
                 | grep -x -- "${DISPATCH_IMAGE}=${DISPATCH_VERSION}" || true)"
               [ -n "$match" ] && echo "Dispatched version is already live — reporting it with its provenance anyway."

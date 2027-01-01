@@ -1,0 +1,43 @@
+name: Delivery Report
+
+# Type-check and tests for tools/delivery-report (SERV-567), which decides what a FAILED deploy
+# run reports to the delivery ledger. The tests execute the resolve step of deploy.yml and
+# deploy-dev.yml over a stub delivery-reportable.sh, so this job needs no daemon, no secret and
+# no write permission, and it runs on a hosted runner: nothing here touches the estate host.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/delivery-report/**'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-dev.yml'
+      - 'Makefile'
+      - '.github/workflows/delivery-report.yml'
+  push:
+    branches: ["main"]
+    paths:
+      - 'tools/delivery-report/**'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-dev.yml'
+      - 'Makefile'
+      - '.github/workflows/delivery-report.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Scripts off: the type checker is the only thing installed.
+      - name: Type-check and test the delivery report
+        run: make delivery-report-typecheck delivery-report-test

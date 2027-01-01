@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test runner-oom-recovery runner-oom-recovery-test assert-healthy-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck delivery-report-test delivery-report-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test runner-oom-recovery runner-oom-recovery-test assert-healthy-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -172,6 +172,18 @@ healthcheck-coverage-test:
 healthcheck-coverage-typecheck:
 	@npm ci --prefix tools/healthcheck-coverage --ignore-scripts --no-audit --no-fund --loglevel=error
 	@npm run --prefix tools/healthcheck-coverage --silent typecheck
+
+# SERV-567: which services a FAILED deploy run may report to the delivery ledger. The program is
+# tools/delivery-report/ (Node 24, nothing to install to run it), called by the resolve step of
+# deploy.yml and deploy-dev.yml. The tests run it, and those two steps' `run:` blocks, over a stub
+# delivery-reportable.sh: nothing here reaches the ledger or compose. Not synced to the deploy root.
+delivery-report-test:
+	@npm run --prefix tools/delivery-report --silent test
+
+# Same shape as healthcheck-coverage-typecheck. Run by delivery-report.yml before the tests.
+delivery-report-typecheck:
+	@npm ci --prefix tools/delivery-report --ignore-scripts --no-audit --no-fund --loglevel=error
+	@npm run --prefix tools/delivery-report --silent typecheck
 
 # Type-check and tests for tools/promote-gate-app: the checks promote.yml runs (SERV-197) and
 # the tool that stores the promote-gate GitHub App's variables in Signet (SERV-413). Run by
