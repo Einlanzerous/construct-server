@@ -147,6 +147,99 @@ it: catenary crash-loops on an unreachable database until `provision.sql` is run
 (Chronicle used to be in this sentence; since SERV-182 its one crash cycle on a
 rebuild is the script's ordering, not a missing hand-run step, and it recovers.)
 
+## Argosy media disk
+
+**Argosy and Satlink both not loading after a boot? The 12 TB disk is probably missing.**
+Nothing announces this: Satlink sends the alerts, and it cannot start without the disk either.
+`findmnt /mnt/argosy-media` printing nothing confirms it. Go to "Disk out" below.
+
+### Layout (SERV-537)
+
+One ext4 partition, label `argosy-media`, mounted at `/mnt/argosy-media`. It holds the only
+copy of the media.
+
+| Used by | Container path | Host path |
+|---|---|---|
+| argosy, argosy-dev | `/media` (ro) | `/mnt/argosy-media/main` |
+| argosy, argosy-dev | `/media-ssd` (ro) | `/mnt/argosy-media/ssd` |
+| sonarr, radarr | `/data/media` | `/mnt/argosy-media/main` |
+| sonarr, radarr | `/mnt/ssd_storage/media` | `/mnt/argosy-media/ssd` |
+| satlink | `/mnt/argosy-media` (ro) | `/mnt/argosy-media/lost+found` |
+
+- **Argosy finds an item by library and relative path.** Moving a file between `main` and `ssd`,
+  or changing a container path, loses its watch history (ARGY-330).
+- **Every sweep deletes the rows of files it cannot find**, unless a library is completely empty.
+  Argosy sweeps every 15 minutes and once as it starts. Never point it at a partly filled library.
+- Downloads and unpacking stay on the SSDs (`/data/usenet`, `/mnt/ssd_storage/usenet`), so an
+  import is a copy. Books stay at `/data/media/books`.
+- Keep the folders `/data/media` and `/mnt/ssd_storage/media`, even when empty. They are mount
+  points inside sonarr and radarr.
+
+### Host setup
+
+The fstab line (SERV-599). `nofail` lets the server boot without the disk, and
+`x-systemd.before` makes Docker wait for the mount attempt:
+
+```
+UUID=ee4b42d1-ede9-4741-a3fc-3fd4bd78342d /mnt/argosy-media ext4 defaults,noatime,nofail,x-systemd.device-timeout=30s,x-systemd.before=docker.service 0 2
+```
+
+The mount point was made immutable while nothing was mounted on it (`chattr +i`), so nothing can
+write to the root disk through it. Every container bind sets `create_host_path: false`, so a
+container refuses to start instead of getting an empty folder. Name the disk by
+`/dev/disk/by-id` or UUID: the `sdX` letters change between boots.
+
+### Disk out
+
+While the disk is missing, argosy, argosy-dev, sonarr, radarr and satlink do not start, and every
+whole-stack or dev deploy fails. A promote of another single service still works.
+
+If the disk fails while the server is running, first run
+`docker stop argosy argosy-dev sonarr radarr satlink`, so that nothing keeps using it.
+
+1. Prepare a PR that gives `argosy` and `argosy-dev` the compose profile `media-disk`, and removes
+   the `/mnt/argosy-media` bind and `HOST_DISK_MOUNTS` entry from `satlink`.
+2. Just before merging, run `docker rm argosy argosy-dev` on the host. A profile does not remove a
+   stopped container, and `scripts/assert-healthy.sh` fails on one. Argosy's data is in named
+   volumes and Postgres, so nothing is lost.
+3. Merge. Deploys pass again and Satlink returns.
+4. If a dev deploy recreated `argosy-dev` between steps 2 and 3, remove it again and re-run that
+   deploy.
+5. Leave sonarr and radarr stopped.
+
+### Replace and refill
+
+Watch history is in Postgres and its nightly backup. It is lost only if Argosy sweeps a partly
+refilled library, so sweeps must be off before the refill starts.
+
+1. Prepare the new disk as in "Host setup", with its own UUID, and create empty `main` and `ssd`
+   folders owned by `magos`.
+2. Merge a PR that removes the profile, restores satlink's entries **and sets
+   `ARGOSY_SCAN_INTERVAL=0`** for `argosy` in `docker-compose.yml`. It is a fixed value there, so
+   the environment cannot override it.
+3. Confirm both before going on: `docker inspect argosy` shows `ARGOSY_SCAN_INTERVAL=0`, and its
+   log has `scan scheduler started` with `interval="on-demand only"`. Do not start a manual scan.
+4. Start sonarr and radarr, and refill.
+5. Compare every `media_items` row with the disk. Each needs its file, or a replacement for the
+   same episode or film. The operator accepts any that are missing.
+6. Merge a PR that restores the normal interval.
+
+### Going back to the SSDs
+
+Possible only until the old copies are deleted (SERV-602).
+
+1. Stop sonarr, radarr and sabnzbd.
+2. If anything was imported since the switch, copy it back, or its history is lost:
+   ```
+   rsync -a --delete --exclude=/books/ --exclude=/.hist/ /mnt/argosy-media/main/ /data/media/
+   rsync -a --delete /mnt/argosy-media/ssd/ /mnt/ssd_storage/media/
+   ```
+3. Check that every `media_items` row has its file in the old folders at the recorded size.
+4. Revert the SERV-601 PR. The deploys move argosy, argosy-dev and satlink back.
+5. Update the checkout that runs `services/argosy-acquisition` to the revert, and run
+   `docker compose up -d --no-deps sonarr radarr sabnzbd` there. No workflow deploys that stack,
+   and only starting the old containers would keep importing to the 12 TB disk.
+
 ## `satlink`
 
 `satlink` — the estate health dashboard (SERV-295 / SATL-15, repo `Einlanzerous/satlink`):
@@ -160,7 +253,7 @@ application's policy (SATL-173). Pinned to a FULL version in
 `docker-state.json` and compose bind-mounts its directory read-only with
 `create_host_path: false`, so the exporter install precedes any deploy that adds or
 recreates the service. Host inputs (SATL-61), also read-only with `create_host_path: false`:
-`lost+found` of `/mnt/ssd_storage` and `/data` (statfs only; nothing readable) and
+`lost+found` of `/mnt/argosy-media`, `/mnt/ssd_storage` and `/data` (statfs only; nothing readable) and
 `/var/lib/construct-backup` (0700 magos; works because the image's `bun` is uid 1000).
 The retired `SATLINK_API_TOKEN` key stays in the vault, unreferenced.
 It posts down and recovered messages to Catenary over `construct_net` with its one bot
