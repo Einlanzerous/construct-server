@@ -36,7 +36,7 @@ are **regenerated every deploy** — editing them on the host is lost without wa
 `latest` or a sha. `promote.yml` refuses anything else for promote and rollback, before the
 approval wait, and `deploy.yml` refuses a hand-edited pin of any other shape.
 
-**A service is sha-pinned only when its repo publishes no semver image**, and no
+**A service used to be sha-pinned when its repo published no semver image**, and no
 service is any more — every pin tracks major.minor. argosy and drydock were
 the last two, and the reason was never that they had no releases — they cut them
 normally (`v0.25.1`, `v1.7.0`). Their publish workflows asked for semver tags on
@@ -142,8 +142,8 @@ interpolates to `image: …/argosy:`, which is neither an error nor `latest`, an
 a fresh host with no pins would stop starting. But left unguarded, a var dropped
 from `versions.env` does not fail either — it silently floats that service back to
 `latest`. So the fallback stays *and* `deploy.yml` asserts on `docker compose
-config --images`, failing loudly if any first-party image resolves to `:latest`
-or a bare `:`. The two guard different things; neither supersedes the other, and
+config --images`, failing loudly if any first-party image does not resolve to a
+numbered release (`X.Y` or `X.Y.Z`): `:latest`, a bare `:` and `dev` all fail. The two guard different things; neither supersedes the other, and
 a failing deploy is not fixed by deleting the check.
 
 ## `postgres`

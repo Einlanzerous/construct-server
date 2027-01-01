@@ -422,7 +422,7 @@ jobs:
       - name: Verify the target version exists in the registry
         # Pre-flight, before anything is written. Nothing else catches a tag that does not
         # exist: versions.env would still be valid, `docker compose config` would still be
-        # valid, and deploy.yml's assertion only rejects `:latest` and empty. The deploy
+        # valid, and deploy.yml's assertion only checks the pin is a numbered release. The deploy
         # would fail at `docker compose pull` with the bad pin already on main — worst
         # during a rollback, which runs when prod is already broken.
         if: inputs.service != 'signet'
