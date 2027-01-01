@@ -3476,8 +3476,8 @@ services:
       # DOCKER_API_BASE, which reads any '/'-leading value as a socket, and setting both
       # fails boot. Stale beyond 90 s, missing or malformed reads `unavailable`.
       - DOCKER_STATE_FILE=/var/lib/satlink-docker-state/docker-state.json
-      # SATL-61: the in-container paths of the binds below (both equal the image defaults,
-      # stated so the pairing with the mounts is visible).
+      # SATL-61: the in-container paths of the binds below. HOST_DISK_MOUNTS is NOT the image
+      # default, which lacks /mnt/argosy-media: without this line that disk is not reported.
       - HOST_DISK_MOUNTS=/mnt/argosy-media,/mnt/ssd_storage,/data,/
       - HOST_BACKUP_STATE_PATH=/var/lib/construct-backup/state.json
     expose:

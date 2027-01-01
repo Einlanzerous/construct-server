@@ -192,7 +192,8 @@ container refuses to start instead of getting an empty folder. Name the disk by
 ### Disk out
 
 While the disk is missing, argosy, argosy-dev, sonarr, radarr and satlink do not start, and every
-whole-stack or dev deploy fails. A promote of another single service still works.
+whole-stack or dev deploy fails. A promote of another single service still deploys it, but the run
+goes red at the health gate, and skips the gates after it, until the PR below is merged.
 
 If the disk fails while the server is running, first run
 `docker stop argosy argosy-dev sonarr radarr satlink`, so that nothing keeps using it.
