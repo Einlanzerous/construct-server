@@ -1,5 +1,41 @@
 # Changelog
 
+## [4.49.0](https://github.com/Einlanzerous/construct-server/compare/v4.48.0...v4.49.0) (2027-01-01)
+
+
+### Features
+
+* **ansible:** have the dev prober watch Paquebot and Satlink (SERV-587) ([#423](https://github.com/Einlanzerous/construct-server/issues/423)) ([08a70f3](https://github.com/Einlanzerous/construct-server/commit/08a70f3a73923bc58f50c6d61bcf4ec87d4bac4f))
+* **argosy:** serve both media libraries from the 12 TB disk (SERV-601) ([#429](https://github.com/Einlanzerous/construct-server/issues/429)) ([9fc4901](https://github.com/Einlanzerous/construct-server/commit/9fc49014026cebc5618bd7bf46dc2166e18319e0))
+* **backup:** give Alembic's triage table a dump of its own (SERV-499) ([#425](https://github.com/Einlanzerous/construct-server/issues/425)) ([4300fcb](https://github.com/Einlanzerous/construct-server/commit/4300fcbea5475b81a9a5eebf43d51b9bdcf90573))
+* **catenary:** let a signed-in person add a device (SERV-535) ([#403](https://github.com/Einlanzerous/construct-server/issues/403)) ([84b1aa3](https://github.com/Einlanzerous/construct-server/commit/84b1aa329cf4ecec04ca7bb0110005b3ef4cb598))
+* **db:** give Freeboard a database and login in postgres-private (FRBD-71) ([#407](https://github.com/Einlanzerous/construct-server/issues/407)) ([c062196](https://github.com/Einlanzerous/construct-server/commit/c062196fbd652ffda5af4254aacc073e005ac6be))
+* **dev:** run Satlink in the dev tier (SERV-590) ([#420](https://github.com/Einlanzerous/construct-server/issues/420)) ([4cbc50d](https://github.com/Einlanzerous/construct-server/commit/4cbc50dad3fa07b8a50828d75f96ec1ae7f92960))
+* **freeboard:** run Freeboard behind an owner-only address (FRBD-29) ([#408](https://github.com/Einlanzerous/construct-server/issues/408)) ([8adadbb](https://github.com/Einlanzerous/construct-server/commit/8adadbb51b51afd284574528996e831a769aceaf))
+* **mcp-gateway:** every MCP goes through heitan, and CI holds it (SERV-539) ([#399](https://github.com/Einlanzerous/construct-server/issues/399)) ([e72fb67](https://github.com/Einlanzerous/construct-server/commit/e72fb679b3adf9f555b3be20899104fa8aa06482))
+* **paquebot:** give Paquebot its Microsoft app ID (PAQ-58) ([#406](https://github.com/Einlanzerous/construct-server/issues/406)) ([26106b6](https://github.com/Einlanzerous/construct-server/commit/26106b68d24426a7a615ed29f8e07292a03e0bb2))
+* **paquebot:** open paquebot.zerogravity.industries to its owner only (PAQ-30) ([#405](https://github.com/Einlanzerous/construct-server/issues/405)) ([be420eb](https://github.com/Einlanzerous/construct-server/commit/be420eb6569b5120ed325a894b19898882488d05))
+* **promote:** route promotes to their own gate and let Switchyard's App answer one (SERV-441) ([#397](https://github.com/Einlanzerous/construct-server/issues/397)) ([1c5f199](https://github.com/Einlanzerous/construct-server/commit/1c5f1990ca79a1a75ecd8b2825b0ea67a4b0741b))
+* **runner:** keep runners up when a job runs out of memory (SERV-569) ([#401](https://github.com/Einlanzerous/construct-server/issues/401)) ([0850c45](https://github.com/Einlanzerous/construct-server/commit/0850c451af888f753af44423d094a8326c79acf6))
+* **scripts:** add assert-healthy --failed-out (SERV-566) ([#424](https://github.com/Einlanzerous/construct-server/issues/424)) ([4a476e3](https://github.com/Einlanzerous/construct-server/commit/4a476e3fea597e628884c3fe0628a36d043fbd40))
+* **traefik:** let the Catenary app load pictures, upload and preview links (SERV-580) ([#404](https://github.com/Einlanzerous/construct-server/issues/404)) ([6ca2afb](https://github.com/Einlanzerous/construct-server/commit/6ca2afb2e2acb28841a5b344e2495bdd85f5570e))
+
+
+### Bug Fixes
+
+* **base-images:** keep the host's git config away from the publisher (SERV-373) ([#427](https://github.com/Einlanzerous/construct-server/issues/427)) ([22263e1](https://github.com/Einlanzerous/construct-server/commit/22263e1987ba0cdcc4e79e083ffe32bcfe667133))
+* **base-images:** report an unlisted distroless Debian cycle as UNKNOWN (SERV-358) ([#409](https://github.com/Einlanzerous/construct-server/issues/409)) ([3fc40b6](https://github.com/Einlanzerous/construct-server/commit/3fc40b6acf745f53b72facd54c47b79c18c276b4))
+* **deploy:** make assert-healthy survive replacements and fail crash loops (SERV-298, SERV-402, SERV-396) ([#418](https://github.com/Einlanzerous/construct-server/issues/418)) ([bb5a0e0](https://github.com/Einlanzerous/construct-server/commit/bb5a0e01c729e1815874cc59a6d5777d85cf8690))
+* **deploy:** production takes numbered releases only, never a branch build (SERV-604) ([#430](https://github.com/Einlanzerous/construct-server/issues/430)) ([509e0a2](https://github.com/Einlanzerous/construct-server/commit/509e0a254379999d25c209991cefc5be0b808fa2))
+* **deploy:** restart interlock with postgres, and report a failed Plimsoll gate (SERV-299, SERV-471) ([#417](https://github.com/Einlanzerous/construct-server/issues/417)) ([1c9439e](https://github.com/Einlanzerous/construct-server/commit/1c9439eb7eb13c336a3ee495505982f417e94f96))
+* **edge:** make edge-auth-test run again and close the edge check's blind spots (SERV-584, SERV-405) ([#411](https://github.com/Einlanzerous/construct-server/issues/411)) ([20c1baf](https://github.com/Einlanzerous/construct-server/commit/20c1bafc76e703700a0601d56335bc69593e781e))
+* **lint-gate:** lint the repo being pushed, not the session's (SERV-325) ([#413](https://github.com/Einlanzerous/construct-server/issues/413)) ([c1ce154](https://github.com/Einlanzerous/construct-server/commit/c1ce15429fe99f08771b4de5bae8922fb9c12dc5))
+* **pr-review:** hand the reviewer its ticket and name an API outage as one (SERV-256, SERV-144) ([#410](https://github.com/Einlanzerous/construct-server/issues/410)) ([4ed4249](https://github.com/Einlanzerous/construct-server/commit/4ed4249e47ed1f9f5a6f35f830b36e5cb0fd2d95))
+* **satlink:** tell Satlink where a browser reaches Catenary (SATL-221) ([#431](https://github.com/Einlanzerous/construct-server/issues/431)) ([e9a4b4f](https://github.com/Einlanzerous/construct-server/commit/e9a4b4fcdb527481f5000bcd5556a46abc151e1c))
+* **traefik:** let the Catenary app register for push on the direct host (SERV-544) ([#400](https://github.com/Einlanzerous/construct-server/issues/400)) ([afa3413](https://github.com/Einlanzerous/construct-server/commit/afa3413b03d28b4a7f1a4a6cfa2e3f41db5b3c6e))
+* **traefik:** rotate the access log without cancelling the restart policy (SERV-603) ([#428](https://github.com/Einlanzerous/construct-server/issues/428)) ([23f4905](https://github.com/Einlanzerous/construct-server/commit/23f4905f0188cbc3ee3b5d51eb551aa17f50aea2))
+* **wiki:** show mapping-form compose labels on service pages (SERV-390) ([#412](https://github.com/Einlanzerous/construct-server/issues/412)) ([a350c14](https://github.com/Einlanzerous/construct-server/commit/a350c14dbc79ee412015576c3164bd33058febea))
+
 ## [4.48.0](https://github.com/Einlanzerous/construct-server/compare/v4.47.0...v4.48.0) (2026-12-29)
 
 
