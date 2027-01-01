@@ -1,12 +1,13 @@
 // What promote.yml runs (SERV-197). Inputs come from the environment, never from arguments.
 //
-//   node src/promote.ts route      KIND SERVICE              -> `environment=` in $GITHUB_OUTPUT
+//   node src/promote.ts route      KIND SERVICE VERSION      -> `environment=` in $GITHUB_OUTPUT; fails for a non-release VERSION
 //   node src/promote.ts gate       KIND SERVICE ENVIRONMENT  -> fails unless the gate is real
 //   node src/promote.ts direction  PIN_FILE PIN_KEY VERSION  -> fails unless it goes backwards
 //
 // Every path that is not a clear pass exits non-zero.
 import { appendFileSync, readFileSync } from "node:fs";
 import { checkGate, environmentFor, PROMOTE, requireEnvironment, type Read } from "./gate.ts";
+import { requireRelease } from "./release.ts";
 import { readPin, rollbackDirection } from "./rollback.ts";
 
 function env(name: string): string {
@@ -34,6 +35,9 @@ async function read(path: string): Promise<Read> {
 }
 
 function route(): void {
+  // Before the run waits for an approval: nobody is asked to approve a version that cannot be pinned.
+  // VERSION is read raw: env() would call an empty one "not set", which is also a refusal, but say why.
+  requireRelease(env("SERVICE"), process.env.VERSION ?? "");
   const environment = environmentFor(env("KIND"), env("SERVICE"));
   appendFileSync(env("GITHUB_OUTPUT"), `environment=${environment}\n`);
   console.log(`${env("KIND")} of ${env("SERVICE")} waits on '${environment}'`);

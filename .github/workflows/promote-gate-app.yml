@@ -9,6 +9,11 @@ on:
   pull_request:
     paths:
       - 'tools/promote-gate-app/**'
+      - 'scripts/assert-release-pins.sh'
+      - 'docker-compose.yml'
+      - 'versions.env'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-dev.yml'
       - 'Makefile'
       - '.github/workflows/promote-gate-app.yml'
       - '.github/workflows/promote.yml'
@@ -16,6 +21,11 @@ on:
     branches: ["main"]
     paths:
       - 'tools/promote-gate-app/**'
+      - 'scripts/assert-release-pins.sh'
+      - 'docker-compose.yml'
+      - 'versions.env'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-dev.yml'
       - 'Makefile'
       - '.github/workflows/promote-gate-app.yml'
       - '.github/workflows/promote.yml'

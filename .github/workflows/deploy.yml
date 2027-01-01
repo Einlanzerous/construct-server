@@ -321,22 +321,13 @@ jobs:
         # unscoped check would fail every deploy on them.
         working-directory: ${{ env.DEPLOY_ROOT }}
         run: |
-          images="$(docker compose config --images)"
-          firstparty="$(printf '%s\n' "$images" | grep '^ghcr\.io/einlanzerous/' || true)"
-          # `:latest` = floated back to the fallback; a bare trailing `:` = an empty var
-          # interpolated in, which is neither an error nor `latest`.
-          unpinned="$(printf '%s\n' "$firstparty" | grep -E ':(latest)?$' || true)"
-          if [ -n "$unpinned" ]; then
-            echo "Error: these first-party images are not pinned to a version:"
-            printf '%s\n' "$unpinned" | sed 's/^/  - /'
-            echo
-            echo "Each resolves to a floating or empty tag, making the deployed version"
-            echo "nondeterministic again (SERV-88). Fix the matching <SERVICE>_TAG in"
-            echo "versions.env and merge it — the pins are tracked in git, not in the"
-            echo "PROD_ENV_FILE secret (SERV-96)."
-            exit 1
-          fi
-          echo "All $(printf '%s\n' "$firstparty" | grep -c .) first-party images are pinned."
+          # Every first-party image must sit on a numbered release (X.Y or X.Y.Z), not
+          # only not-`latest` (SERV-604): production never runs a branch build such as
+          # `dev`. `:latest` and a bare trailing `:` (an empty var interpolated in) fail
+          # the same check. The shape and the reasoning are in scripts/assert-release-pins.sh,
+          # run from the checkout because this step's cwd is the deploy root.
+          set -o pipefail
+          docker compose config --images | "$GITHUB_WORKSPACE/scripts/assert-release-pins.sh"
 
       - name: Ensure construct_net network exists
         run: docker network create construct_net 2>/dev/null || true

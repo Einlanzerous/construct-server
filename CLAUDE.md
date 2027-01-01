@@ -137,7 +137,8 @@ is in `docs/stack-service-notes.md`. Safety rules for them:
   source of truth for the values; this file states no values. Change a pin by merging a
   `versions.env` edit or via `promote.yml`, never via a secret or the deployed `.env`
   (its pin block is regenerated every deploy). Keep the `:-latest` fallback; `deploy.yml`
-  asserts no first-party image resolves to `:latest`.
+  asserts every first-party image resolves to a numbered release (`X.Y` or `X.Y.Z`), so `latest` and
+  `dev` fail.
 - **Signet pins in `versions-host.env`** (full release tag with `v`; it is a host binary
   with no image), never in `versions.env`, which would make each signet promote pull the
   whole stack. `deploy-signet.yml` deploys it.
