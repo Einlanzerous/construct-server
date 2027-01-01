@@ -718,7 +718,13 @@ jobs:
         # deploy was prevented". Wiring the same script to an automatic rollback is
         # SERV-79; keeping it exit-code-clean is what lets that reuse it unchanged.
         working-directory: ${{ env.DEPLOY_ROOT }}
-        run: ./scripts/assert-healthy.sh --timeout 300
+        # SERV-567: the names of what is broken, for the ledger step to report. The path is
+        # the same expression the `reportable` step reads; a file is the only channel
+        # because this step's failure carries no list. Under runner.temp, keyed by run and
+        # attempt, so a re-run never reads the last attempt's answer.
+        env:
+          RF_VERDICT_FILE: ${{ runner.temp }}/unhealthy-${{ github.run_id }}-${{ github.run_attempt }}.txt
+        run: ./scripts/assert-healthy.sh --timeout 300 --failed-out "$RF_VERDICT_FILE"
 
       - name: Assert the origin still rejects a spoofed Host
         id: edge-auth
@@ -851,6 +857,22 @@ jobs:
           SWITCHYARD_TOKEN: ${{ secrets.SWITCHYARD_DEPLOY_TOKEN }}
           DISPATCH_IMAGE: ${{ github.event.client_payload.image }}
           DISPATCH_VERSION: ${{ github.event.client_payload.version }}
+          # Everything the run block reads from the workflow comes in here (SERV-567), so
+          # tools/delivery-report/test can execute the block itself. `runner.temp` and
+          # `job.status` are expressions; a shell variable does not expand in `env:`, and a
+          # status-check function (`cancelled()`, `always()`) is not allowed here at all:
+          # it would make the workflow invalid and stop deploys AND rollbacks loading.
+          RF_DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          RF_HEALTHY_OUTCOME: ${{ steps.healthy.outcome }}
+          RF_EDGE_AUTH_OUTCOME: ${{ steps.edge-auth.outcome }}
+          RF_TIER1_OUTCOME: ${{ steps.tier1-audit.outcome }}
+          RF_ISOLATION_OUTCOME: ${{ steps.plimsoll-isolation.outcome }}
+          RF_JOB_STATUS: ${{ job.status }}
+          RF_SCOPE: ${{ env.DEPLOY_SCOPE }}
+          RF_SERVICES: ${{ env.DEPLOY_SERVICES }}
+          RF_BASELINE: /tmp/delivery-before-${{ github.run_id }}.txt
+          RF_VERDICT_FILE: ${{ runner.temp }}/unhealthy-${{ github.run_id }}-${{ github.run_attempt }}.txt
+          RF_OUT: ${{ runner.temp }}/reportable-${{ github.run_id }}-${{ github.run_attempt }}.txt
         run: |
           set -uo pipefail
 
@@ -870,11 +892,11 @@ jobs:
           # reordering one, or giving it continue-on-error, cannot turn its failure into
           # a green row by adjacency.
           status=succeeded
-          if [ "${{ steps.deploy.outcome }}" != "success" ] \
-            || [ "${{ steps.healthy.outcome }}" != "success" ] \
-            || [ "${{ steps.edge-auth.outcome }}" != "success" ] \
-            || [ "${{ steps.tier1-audit.outcome }}" != "success" ] \
-            || [ "${{ steps.plimsoll-isolation.outcome }}" != "success" ]; then
+          if [ "$RF_DEPLOY_OUTCOME" != "success" ] \
+            || [ "$RF_HEALTHY_OUTCOME" != "success" ] \
+            || [ "$RF_EDGE_AUTH_OUTCOME" != "success" ] \
+            || [ "$RF_TIER1_OUTCOME" != "success" ] \
+            || [ "$RF_ISOLATION_OUTCOME" != "success" ]; then
             status=failed
           elif [ "${DELIVERY_KIND:-}" = "rollback" ]; then
             # A successful rollback is not a plain success. The matrix renders a
@@ -885,6 +907,17 @@ jobs:
           fi
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 
+          # A CANCELLED RUN REPORTS NOTHING, on either branch (SERV-567). Checked here,
+          # before the success/failure split, because a run cancelled after the last gate
+          # can still read `succeeded` above (a step's outcome is `cancelled`, not
+          # `failure`) and would then report what it moved as a clean deploy nobody
+          # finished. The reconciler observes what is running either way; `status` is
+          # already written above.
+          if [ "$RF_JOB_STATUS" = "cancelled" ]; then
+            echo "The run was cancelled — nothing is reported."
+            exit 0
+          fi
+
           # THE MOVEMENT FILTER APPLIES TO SUCCESSES ONLY.
           #
           # `--since` keeps only what this run recreated, which is the right flood
@@ -892,16 +925,16 @@ jobs:
           # or `scripts/**`, and reports are deliberately not deduplicated the way
           # observations are.
           #
-          # A FAILED deploy is not a no-op anyone wants hidden, and it is the one row
-          # with no substitute — the reconciler cannot observe a deploy that did not
-          # happen. It is also the case where "what moved" is least answerable: the
-          # run may have died before `up -d` ran at all. So on failure the filter is
-          # dropped and every tracked service is reported failed. Filter 2 in
-          # delivery-reportable.sh still bounds that to services the ledger knows.
-          #
-          # SERV-102 is the worked example, and it is why this is not theoretical:
-          # postgres' digest moved and switchyard's did not, and switchyard was the
-          # thing that broke.
+          # A FAILED deploy is the one row with no substitute, the reconciler cannot
+          # observe a deploy that did not happen, but "report every tracked service" made
+          # a healthy bystander a `failed` row (SERV-102 is the worked example: postgres'
+          # digest moved, switchyard broke). So a failed run reports only a service it can
+          # NAME, through tools/delivery-report: what assert-healthy listed as broken, the
+          # targets of a scoped promote whose deploy failed, chronicle when its tier-1
+          # audit failed, and, only when the deploy step failed and there is no health
+          # verdict, what `--since` says was recreated. A failure that names no service
+          # (edge-auth, isolation, env guard, build) reports nothing; the run is red in
+          # Actions and the status above is still `failed`.
           # A NONE scope pulled nothing and recreated nothing pinned, so on a SUCCESS
           # there is no deploy to report and a row would be a row per no-op commit.
           #
@@ -916,14 +949,25 @@ jobs:
             exit 0
           fi
 
+          # Emptied first, and again if the program fails, so what is read below is only
+          # ever this run's answer (runner.temp and the attempt number keep a rerun apart).
+          : > "$RF_OUT"
           if [ "$status" = "failed" ]; then
-            echo "Deploy failed — reporting every tracked service, not just what moved."
-            lines="$(./scripts/delivery-reportable.sh 2>&1 >/tmp/reportable.txt || true)"
+            echo "Deploy failed — reporting only the services this run can name."
+            nodev="$(node --version 2>/dev/null || true)"
+            nodemajor="${nodev#v}"; nodemajor="${nodemajor%%.*}"
+            if ! [ "${nodemajor:-0}" -ge 24 ] 2>/dev/null; then
+              # Not in the top-of-job tools check: a reporting dependency must never refuse a deploy or rollback.
+              echo "::warning::node 24 or later is not on PATH (found: ${nodev:-none}) — a failed run reports no services."
+            elif ! node tools/delivery-report/src/failed.ts; then
+              echo "::warning::tools/delivery-report failed — reporting nothing."
+              : > "$RF_OUT"
+            fi
           else
-            lines="$(./scripts/delivery-reportable.sh --since "/tmp/delivery-before-${{ github.run_id }}.txt" 2>&1 >/tmp/reportable.txt || true)"
+            lines="$(./scripts/delivery-reportable.sh --since "$RF_BASELINE" 2>&1 >"$RF_OUT" || true)"
+            printf '%s\n' "$lines"
           fi
-          printf '%s\n' "$lines"
-          reportable="$(cat /tmp/reportable.txt 2>/dev/null || true)"
+          reportable="$(cat "$RF_OUT" 2>/dev/null || true)"
 
           if [ -z "$reportable" ]; then
             echo "Nothing to report — no tracked service moved, or the ledger is unreachable."
