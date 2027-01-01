@@ -3336,7 +3336,8 @@ services:
   #
   # Off, each by leaving its variables out: the agents' MCP listener (FREEBOARD_MCP_PORT and
   # FREEBOARD_CF_ACCESS_GATEWAY_AUD, one alone refuses to boot; never a router or a published
-  # port), the model behind Ask (FREEBOARD_ASK_URL), and real accounts (SimpleFIN, FRBD-28).
+  # port), the model behind Ask (FREEBOARD_ASK_URL), and real accounts
+  # (FREEBOARD_SIMPLEFIN_ACCESS_URL, which the vault does not hold until they are connected).
   #
   # Its database is in postgres-private (FRBD-71).
   #
@@ -3358,6 +3359,9 @@ services:
       - FREEBOARD_DATABASE_URL=host=postgres-private port=5432 user=freeboard password='${FREEBOARD_DB_PASSWORD}' dbname=freeboard sslmode=disable
       # The owner allowlist: an email address, so it comes from the vault.
       - FREEBOARD_OWNER_EMAILS=${FREEBOARD_OWNER_EMAILS}
+      # SimpleFIN's read-only access URL, a credential from the vault (FRBD-28). Empty is off:
+      # no account is read. An image before 0.3 ignores it.
+      - FREEBOARD_SIMPLEFIN_ACCESS_URL=${FREEBOARD_SIMPLEFIN_ACCESS_URL:-}
       # Cloudflare Access, verified in the app. It REFUSES TO BOOT without both. Public
       # identifiers. The AUD must equal this host's CF_ACCESS_AUD_MAP entry on
       # cf-access-guard (check-edge-auth.sh asserts it).
