@@ -3469,6 +3469,10 @@ services:
       - CATENARY_ALLOW_HTTP_HOST=catenary
       - SATLINK_CATENARY_BOT_TOKEN=${SATLINK_CATENARY_BOT_TOKEN}
       - CATENARY_ALERT_HANDLE=${SATLINK_ALERT_HANDLE}
+      # Where a BROWSER reaches Catenary (SATL-221): the Alerts page links each post to its
+      # thread there. The Access-gated host, not catenary-direct. Unset, the page shows no link;
+      # a Satlink release without the setting ignores it.
+      - CATENARY_PUBLIC_URL=https://catenary.zerogravity.industries
       # The traefik_access_logs volume, mounted read-only below. The rotated file is
       # left to its default of <path>.1.
       - TRAEFIK_ACCESS_LOG_PATH=/var/log/traefik/access.log
