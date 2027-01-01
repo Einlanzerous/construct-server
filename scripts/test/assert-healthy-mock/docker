@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Mock `docker` for scripts/test/test-assert-healthy-failed-out.sh (SERV-566). It answers
+# only the calls scripts/assert-healthy.sh makes, from a scenario directory named by
+# MOCK_DOCKER_DIR, and never reaches a daemon:
+#   frames/<n>/ps       what `docker compose ps -aq` prints on the n-th look the script takes
+#                       and after, until a later frame exists (frame 1 also serves the listing
+#                       before the first look)
+#   frames/<n>/ps_fail  exists: `compose ps` fails on that look
+#   frames/<n>/<id>     one container, as shell assignments (c_name, c_state, c_service, ...);
+#                       c_fail=1 makes inspect fail for it, as for a container that vanished
+# `inspect -f FORMAT` is answered by filling in the template expressions of the format it
+# was asked for, so a change to the script's format that this mock cannot fill fails loudly
+# (exit 94) and does not quietly read as a healthy stack. `date +%s` and `sleep` are the
+# virtual clock in this directory's date and sleep.
+set -u
+D="${MOCK_DOCKER_DIR:?MOCK_DOCKER_DIR is not set}"
+
+frame_dir() {
+  local calls f n best=0
+  # The script lists the project once before it starts looking, so the first two calls both
+  # belong to frame 1; the n-th look is the (n+1)-th call.
+  calls="$(( $(cat "$D/calls" 2>/dev/null || echo 0) - 1 ))"
+  [ "$calls" -ge 1 ] || calls=1
+  for f in "$D"/frames/*; do
+    n="${f##*/}"
+    if [ "$n" -le "$calls" ] && [ "$n" -gt "$best" ]; then best="$n"; fi
+  done
+  echo "$D/frames/$best"
+}
+
+render() { # <format> <container file>
+  local out="$1" probes=""
+  local c_name c_state c_exit c_restarts c_started c_oneshot c_service c_oneoff c_project c_health c_streak c_probe c_fail
+  # shellcheck disable=SC1090
+  . "$2"
+  [ "${c_fail:-}" != 1 ] || return 1
+  if [ "$c_health" = none ]; then
+    out="${out/'{{if .State.Health}}'*'{{else}}'/}"
+    out="${out/'{{end}}'/}"
+  else
+    out="${out/'{{if .State.Health}}'/}"
+    out="${out/'{{else}}none 0 0{{end}}'/}"
+    [ "$c_probe" = 0 ] || probes=" $c_probe"
+    out="${out/'{{range .State.Health.Log}} {{.End.Unix}}{{end}}'/"$probes"}"
+    out="${out/'{{range .State.Health.Log}}{{.Output}}{{end}}'/"probe output of $c_name"}"
+    out="${out/'{{.State.Health.Status}}'/"$c_health"}"
+    out="${out/'{{.State.Health.FailingStreak}}'/"$c_streak"}"
+  fi
+  out="${out/'{{.Name}}'/"/$c_name"}"
+  out="${out/'{{.State.Status}}'/"$c_state"}"
+  out="${out/'{{.State.ExitCode}}'/"$c_exit"}"
+  out="${out/'{{.RestartCount}}'/"$c_restarts"}"
+  out="${out/'{{.State.StartedAt}}'/"$c_started"}"
+  local pair label value
+  for pair in construct.oneshot="$c_oneshot" com.docker.compose.service="$c_service" \
+    com.docker.compose.oneoff="$c_oneoff" com.docker.compose.project="$c_project"; do
+    label="${pair%%=*}"; value="${pair#*=}"
+    out="${out/"{{or (index .Config.Labels \"$label\") \"-\"}}"/"$value"}"
+    out="${out/"{{index .Config.Labels \"$label\"}}"/"${value#-}"}"
+  done
+  case "$out" in *'{{'*) echo "mock docker: unhandled template: $out" >&2; exit 94 ;; esac
+  printf '%s\n' "$out"
+}
+
+case "${1:-}" in
+  compose)
+    for a in "$@"; do
+      if [ "$a" = ps ]; then
+        echo $(( $(cat "$D/calls" 2>/dev/null || echo 0) + 1 )) >"$D/calls"
+        [ ! -e "$(frame_dir)/ps_fail" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+        cat "$(frame_dir)/ps"; exit 0
+      fi
+    done
+    echo "mock docker: unhandled compose call: $*" >&2; exit 94 ;;
+  inspect)
+    dir="$(frame_dir)"; id="${*: -1}"; file="$dir/$id"
+    # By name, as `docker inspect <name>` resolves it.
+    [ -f "$file" ] || file="$(grep -lx "c_name=$id" "$dir"/* 2>/dev/null | head -1)"
+    if [ -z "$file" ] || [ ! -f "$file" ]; then echo "Error: No such object: $id" >&2; exit 1; fi
+    render "$3" "$file" || { echo "Error: No such object: $id" >&2; exit 1; } ;;
+  logs) echo "log line of $2" ;;
+  *) echo "mock docker: unhandled call: $*" >&2; exit 94 ;;
+esac

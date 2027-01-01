@@ -1,4 +1,4 @@
-.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test runner-oom-recovery runner-oom-recovery-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
+.PHONY: network up down recreate force-recreate drift-check workflow-size base-images-check base-images-test base-images-typecheck architecture-maps-typecheck architecture-maps-test health-check healthcheck-coverage healthcheck-coverage-test healthcheck-coverage-typecheck promote-gate-app-test mcp-gateway-check mcp-gateway-test runner-node-path init-runner-test runner-oom-recovery runner-oom-recovery-test assert-healthy-test edge-auth-check edge-auth-test versions assert-tokens assert-env-keys env-ownership-check promote-dispatch-check chronicle-upstream-check deploy-scope probe-delivery probe-status db-up db-shell db-check db-init deploy-root \
         dev-root dev-network dev-bootstrap dev-up dev-down dev-recreate dev-force-recreate dev-pull dev-ps dev-logs \
         dev-db-init dev-db-shell dev-parity dev-verify-isolation dev-health-check dev-versions dev-assert-tokens dev-assert-env-keys dev-env-ownership-check \
         dev-edge-status dev-edge-on dev-edge-down dev-build-guard dev-edge-auth-check \
@@ -142,14 +142,17 @@ drift-check:
 # way to ask "is the stack actually up", which `docker compose ps` does not answer.
 # Usage: make health-check                (whole stack)
 #        make health-check svc=switchyard (one service)
+#        make health-check failed_out=/abs/path (also write the broken services' names there)
 health-check:
-	DEPLOY_ROOT=$(DEPLOY_ROOT) ./scripts/assert-healthy.sh $(svc)
+	DEPLOY_ROOT=$(DEPLOY_ROOT) ./scripts/assert-healthy.sh $(if $(failed_out),--failed-out $(failed_out)) $(svc)
 
 # assert-healthy.sh against a scripted docker and a virtual clock: that it passes a healthy
-# stack and still goes red over a broken one. Needs no daemon.
+# stack and still goes red over a broken one, and (SERV-566) that --failed-out names exactly
+# the broken services over a mock docker. Needs no daemon.
 # Usage: make assert-healthy-test
 assert-healthy-test:
 	@./scripts/test/test-assert-healthy.sh
+	@./scripts/test/test-assert-healthy-failed-out.sh
 
 # SATL-130: fail on a container that has neither a Docker health state nor a
 # `construct.unprobed: "<reason>"` label, over the construct-server, construct-server-dev
@@ -760,9 +763,10 @@ dev-db-shell: dev-root
 # the containers that cannot be seen to fail.
 # Usage: make dev-health-check                    (whole dev project)
 #        make dev-health-check svc=switchyard-dev (one service)
+#        make dev-health-check failed_out=/abs/path (also write the broken services' names there)
 dev-health-check:
 	$(DEV_PROFILES) DEPLOY_ROOT=$(DEV_ROOT) COMPOSE_FILE=docker-compose.dev.yml COMPOSE_PROJECT=$(DEV_PROJECT) \
-	  ./scripts/assert-healthy.sh --timeout 180 $(svc)
+	  ./scripts/assert-healthy.sh --timeout 180 $(if $(failed_out),--failed-out $(failed_out)) $(svc)
 
 # What is dev ACTUALLY running? Dev floats on `latest`, so the compose file answers
 # nothing and `dev-ps` answers with the same word every time. This resolves it to the

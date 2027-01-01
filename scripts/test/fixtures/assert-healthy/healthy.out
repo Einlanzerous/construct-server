@@ -1,0 +1,4 @@
+healthy: 2   unhealthy: 0   not running: 0   starting: 0   no healthcheck: 0
+
+Everything is running, and nothing is unhealthy.
+exit=0

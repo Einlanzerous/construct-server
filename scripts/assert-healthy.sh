@@ -19,10 +19,12 @@
 # interlock-worker stayed invisibly dead for an hour.
 #
 # Usage:
-#   ./scripts/assert-healthy.sh [--timeout SECONDS] [--warn-only] [service ...]
+#   ./scripts/assert-healthy.sh [--timeout SECONDS] [--warn-only] [--failed-out FILE] [service ...]
 #     no services  — check every running container in the project
 #     --timeout    — how long to wait for `starting` containers to settle (default 300)
 #     --warn-only  — report exactly as normal but always exit 0
+#     --failed-out — write the compose service name of each broken service to FILE (an
+#                    absolute path), one per line, sorted, unique (SERV-566)
 #
 #   DEPLOY_ROOT / COMPOSE_FILE / COMPOSE_PROJECT select which project to assert on, so the
 #   dev project gets the same gate as prod (SERV-97):
@@ -34,7 +36,17 @@
 #   0  nothing unhealthy (or --warn-only)
 #   1  a container is unhealthy or not running, its restart count rose while this watched,
 #      or a service is gone or a container unreadable at the end
-#   2  usage / missing dependency / no deploy root
+#   2  usage / missing dependency / no deploy root / `compose ps` failing while waiting
+#
+# --failed-out FILE, the contract the deploy workflows read. "Broken" is what makes the run
+# red: unhealthy, not running, restarted while watched (RESTARTED), or GONE.
+#   FILE with names  those services are broken
+#   FILE empty       a verdict was reached and nothing is broken; a red run never leaves it
+#   no FILE          could not tell: exit 2, a crash, a container that could not be
+#                    inspected (UNREADABLE), a name that could not be resolved, or a failed
+#                    write
+#   Any existing FILE is removed first, before the other arguments are validated, so a
+#   stale one never passes for this run's answer.
 
 set -euo pipefail
 
@@ -57,8 +69,36 @@ TIMEOUT=300
 SETTLE=60
 WARN_ONLY=0
 services=()
+FAILED_OUT=""
+FAILED_OUT_OK=1   # 0 once a stale file could not be removed: no write is attempted
+FAILED_OUT_TMP=""
 
 err() { printf '%s\n' "$*" >&2; }
+
+# Before the main parse, so a later usage error cannot leave a file from an earlier run
+# standing for this one. The value of --timeout is skipped, so `--timeout --failed-out`
+# cannot make the next word a path.
+args=("$@")
+i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  case "${args[$i]}" in
+    --timeout) i=$((i + 1)) ;;
+    --failed-out)
+      [ $((i + 1)) -lt "${#args[@]}" ] || { err "ERROR: --failed-out needs a value"; exit 2; }
+      i=$((i + 1))
+      case "${args[$i]}" in
+        /*) ;;
+        *) err "ERROR: --failed-out needs an absolute path, got '${args[$i]}'"; exit 2 ;;
+      esac
+      FAILED_OUT="${args[$i]}"; FAILED_OUT_OK=1
+      if ! rm -f -- "$FAILED_OUT"; then
+        err "WARNING: --failed-out: cannot remove the existing $FAILED_OUT; not writing it"
+        FAILED_OUT_OK=0
+      fi
+      ;;
+  esac
+  i=$((i + 1))
+done
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,8 +108,9 @@ while [ $# -gt 0 ]; do
       case "$TIMEOUT" in (*[!0-9]*|'') err "ERROR: --timeout must be a whole number of seconds, got '$TIMEOUT'"; exit 2 ;; esac
       shift 2
       ;;
+    --failed-out) shift 2 ;;   # validated and acted on above
     --warn-only) WARN_ONLY=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,49p' "$0"; exit 0 ;;
     -*) err "ERROR: unknown option '$1'"; exit 2 ;;
     *) services+=("$1"); shift ;;
   esac
@@ -297,6 +338,7 @@ while :; do
 done
 
 healthy=""; unhealthy=""; nocheck=""; starting=""; down=""
+declare -A svc_of=()   # container name -> compose service, from this same snapshot
 declare -A unhealthy_id=()
 declare -A down_state=()
 # The verdict is read from the last look the wait took, not from a second one: the
@@ -306,6 +348,7 @@ declare -A down_state=()
 for line in "${snap[@]}"; do
   read -r id name state exitcode restarts _started oneshot service oneoff _label health streak probes <<< "$line"
   name="${name#/}"
+  svc_of["$name"]="$service"
   # Not running beats any health verdict: an exited container has a stale health status
   # from before it died, and reporting that would be worse than saying nothing.
   if [ "$state" != "running" ]; then
@@ -387,6 +430,52 @@ fi
 if [ "$vanished" -gt 0 ]; then
   printf '\nUNREADABLE: %s listed container(s) could not be inspected, so their state is unknown.\n' "$vanished"
 fi
+
+# The compose service of every container this run is red over, for the deploy workflows
+# (SERV-566). Names come from the snapshot the verdict was read from, not a second look.
+# Only a complete answer is written: a container that could not be read, or one that has
+# no name in that snapshot, and the file is left out, so a partial list never looks like
+# "everything else is fine". A failed write warns and changes nothing else.
+write_failed_out() {
+  [ -n "$FAILED_OUT" ] && [ "$FAILED_OUT_OK" -eq 1 ] || return 0
+  if [ "$vanished" -gt 0 ]; then
+    err "WARNING: --failed-out: $vanished container(s) could not be read; not writing $FAILED_OUT"
+    return 0
+  fi
+  local n svc names=""
+  for n in $unhealthy $down; do
+    svc="${svc_of[$n]:--}"
+    if [ "$svc" = "-" ]; then
+      err "WARNING: --failed-out: no compose service for $n in the last look; not writing $FAILED_OUT"
+      return 0
+    fi
+    names="$names$svc"$'\n'
+  done
+  if [ "${#rose[@]}" -gt 0 ]; then
+    for n in "${!rose[@]}"; do
+      svc="${svc_of[$n]:--}"
+      if [ "$svc" = "-" ]; then
+        err "WARNING: --failed-out: no compose service for $n in the last look; not writing $FAILED_OUT"
+        return 0
+      fi
+      names="$names$svc"$'\n'
+    done
+  fi
+  # Already service names: GONE is a service with no container left.
+  for n in $gone; do names="$names$n"$'\n'; done
+  if ! FAILED_OUT_TMP="$(mktemp "$FAILED_OUT.XXXXXX" 2>/dev/null)"; then
+    FAILED_OUT_TMP=""
+    err "WARNING: --failed-out: cannot write beside $FAILED_OUT; not writing it"
+    return 0
+  fi
+  trap '[ -z "$FAILED_OUT_TMP" ] || rm -f -- "$FAILED_OUT_TMP"' EXIT
+  # Same directory, then rename, so a reader never sees half a list.
+  if ! { printf '%s' "$names" | LC_ALL=C sort -u >"$FAILED_OUT_TMP" \
+         && chmod 644 "$FAILED_OUT_TMP" && mv -f -- "$FAILED_OUT_TMP" "$FAILED_OUT"; } 2>/dev/null; then
+    err "WARNING: --failed-out: could not write $FAILED_OUT"
+  fi
+}
+write_failed_out
 
 if [ -n "$unhealthy" ] || [ -n "$down" ] || [ -n "$gone" ] || [ "$vanished" -gt 0 ] || [ "${#rose[@]}" -gt 0 ]; then
   # The recovery hint follows the project that was asserted on, as its containers name

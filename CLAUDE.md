@@ -267,6 +267,8 @@ configures still come up". Per-check notes (when, why, failure modes):
 - `./scripts/check-compose-drift.sh [service]` after any mount or env change.
 - `make health-check` / `make dev-health-check` (`assert-healthy.sh`); also a deploy gate.
 - `make assert-healthy-test` after touching `scripts/assert-healthy.sh`: it must still go red.
+  `make health-check failed_out=/abs/path` also writes the broken services' compose names
+  there (SERV-566; contract in the script's header).
 - `make assert-tokens` / `make dev-assert-tokens` after anything that changes the rendered
   environment; both deploys gate on it.
 - `make assert-env-keys` / `make dev-assert-env-keys` (`vault=1` to ask the vault) after a

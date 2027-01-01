@@ -1,0 +1,21 @@
+healthy: 1   unhealthy: 2   not running: 2   starting: 0   no healthcheck: 0
+
+NOT RUNNING:
+  - alpha-1 (exited)
+      log line of a3
+  - bad-init (exited)
+      log line of a6
+
+UNHEALTHY:
+  - zeta-1
+      probe output of zeta-1
+  - zeta-2
+      probe output of zeta-2
+
+A working stack is the deploy's postcondition, so this is a failed deploy even
+though `up -d` succeeded. Investigate with:
+  docker logs <name> --tail 50
+  make force-recreate svc=<name>   # --no-deps is baked in (SERV-63)
+
+(--warn-only: not failing)
+exit=0

@@ -1,0 +1,13 @@
+Gave up waiting after 60s on: 1-container(s)(unreadable)
+Reporting on current state — a `(stale)` entry means its healthcheck had not
+re-run yet, so its verdict may still change after this.
+
+healthy: 1   unhealthy: 0   not running: 0   starting: 0   no healthcheck: 0
+
+UNREADABLE: 1 listed container(s) could not be inspected, so their state is unknown.
+
+A working stack is the deploy's postcondition, so this is a failed deploy even
+though `up -d` succeeded. Investigate with:
+  docker logs <name> --tail 50
+  make force-recreate svc=<name>   # --no-deps is baked in (SERV-63)
+exit=1
