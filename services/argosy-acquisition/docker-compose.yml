@@ -9,8 +9,13 @@
 #   docker compose down       # tear it back down (won't auto-start on boot)
 #
 # Intended for legitimately-owned media that has no DRM-free source. Media is
-# served by the existing `argosy` streaming container, which reads the same
-# /data/media library these apps populate.
+# served by the existing `argosy` streaming container, which reads the two library
+# folders on the 12 TB disk (/mnt/argosy-media) that Sonarr and Radarr import into.
+#
+# STORAGE (SERV-537): downloads and unpacking stay on the SSDs, in /data/usenet and
+# /mnt/ssd_storage/usenet. Finished files go to the 12 TB disk. Sonarr and Radarr see it
+# at the old library paths, so their stored paths did not change. An import is therefore
+# a copy, not a hardlink. Books stay at /data/media/books on the NVMe and still hardlink.
 #
 # NOTE ON PORTS: host 8080 is already in use on this box, so SABnzbd is remapped
 # to a free host port below (8085). Container-internal ports are unchanged.
@@ -70,15 +75,24 @@ services:
       - TZ=${TZ:-America/Chicago}
     volumes:
       - sonarr_config:/config
-      # Unified mount #1 (NVMe /data): Sonarr sees /data/usenet (downloads) and
-      # /data/media/shows (library) as one tree -> instant hardlink imports.
+      # Downloads on the NVMe (/data/usenet).
       - ${ARR_DATA_DIR_HOST:-/data}:/data
-      # Unified mount #2 (2TB SATA at /mnt/ssd_storage): a SECOND self-contained
-      # hardlink domain. Mounted at the identical path in Sonarr + SABnzbd so a
-      # download in /mnt/ssd_storage/usenet hardlinks into /mnt/ssd_storage/media.
-      # Per-drive download routing (SAB categories + tagged Sonarr clients) keeps
-      # each series' downloads on the same drive as its library. See README.
+      # Downloads on the 2TB SATA SSD (/mnt/ssd_storage/usenet). Same path in Sonarr and
+      # SABnzbd, so the paths SABnzbd reports resolve here.
       - /mnt/ssd_storage:/mnt/ssd_storage
+      # The two libraries, on the 12 TB disk, mounted over the folders inside the binds
+      # above. The mount points /data/media and /mnt/ssd_storage/media must keep existing.
+      # Without the disk this container refuses to start, and nothing is imported to an SSD.
+      - type: bind
+        source: /mnt/argosy-media/main
+        target: /data/media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/argosy-media/ssd
+        target: /mnt/ssd_storage/media
+        bind:
+          create_host_path: false
     ports:
       - "${SONARR_PORT:-8989}:8989"
     networks:
@@ -96,10 +110,10 @@ services:
 
   # --- MOVIE ORCHESTRATION ----------------------------------------------------
   # Radarr is the movie analogue of Sonarr: same Prowlarr indexers, same SABnzbd
-  # downloader, same dual /data + /mnt/ssd_storage hardlink domains. Movies land
+  # downloader, same mounts. Movies land
   # in <root>/<Movie (Year)>/...; argosy's `mixed` libraries scan the media/movies
-  # subdir alongside shows. New movies go to the 2TB (root /mnt/ssd_storage/media/
-  # movies, SAB category movies-ssd) like the active-acquisition shows.
+  # subdir alongside shows. New movies use root /mnt/ssd_storage/media/movies (on the
+  # 12 TB disk) and SAB category movies-ssd, like the active-acquisition shows.
   radarr:
     image: lscr.io/linuxserver/radarr:latest
     container_name: radarr
@@ -110,9 +124,19 @@ services:
       - TZ=${TZ:-America/Chicago}
     volumes:
       - radarr_config:/config
-      # Same two unified hardlink domains as Sonarr/SABnzbd (identical paths).
+      # Same mounts as Sonarr: downloads on the SSDs, libraries on the 12 TB disk.
       - ${ARR_DATA_DIR_HOST:-/data}:/data
       - /mnt/ssd_storage:/mnt/ssd_storage
+      - type: bind
+        source: /mnt/argosy-media/main
+        target: /data/media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/argosy-media/ssd
+        target: /mnt/ssd_storage/media
+        bind:
+          create_host_path: false
     ports:
       - "${RADARR_PORT:-7878}:7878"
     networks:
@@ -139,10 +163,9 @@ services:
       - TZ=${TZ:-America/Chicago}
     volumes:
       - sabnzbd_config:/config
-      # Same unified mounts as Sonarr. SAB writes completed downloads to
-      # /data/usenet (NVMe) or /mnt/ssd_storage/usenet (2TB) depending on the
-      # category, so each lands on the SAME filesystem as its target library
-      # (hardlink-able). Both drives mounted at identical paths in both containers.
+      # The SSDs are the staging area. SAB writes completed downloads to /data/usenet
+      # (NVMe) or /mnt/ssd_storage/usenet (2TB) depending on the category, at the same
+      # paths Sonarr and Radarr see. It has no library mount: it never writes there.
       - ${ARR_DATA_DIR_HOST:-/data}:/data
       - /mnt/ssd_storage:/mnt/ssd_storage
     ports:
@@ -230,8 +253,8 @@ services:
       - TZ=${TZ:-America/Chicago}
     volumes:
       - calibre_config:/config
-      # Same unified mounts as the rest of the stack — read/write the library and
-      # completed-downloads dirs in place (both drives, identical paths).
+      # Books and downloads, read/write in place. Not the video libraries, which are on
+      # the 12 TB disk.
       - ${ARR_DATA_DIR_HOST:-/data}:/data
       - /mnt/ssd_storage:/mnt/ssd_storage
     ports:

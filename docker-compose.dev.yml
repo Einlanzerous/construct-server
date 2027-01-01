@@ -172,9 +172,19 @@ services:
       - argosy_dev_transcode:/transcode
       # Same libraries as prod, READ-ONLY — dev gets realistic metadata to scan
       # without a copy of the media. Read-only is what makes sharing them safe;
-      # do not drop :ro to let dev write here.
-      - ${ARGOSY_MEDIA_DIR_HOST:-/data/media}:/media:ro
-      - /mnt/ssd_storage/media:/media-ssd:ro
+      # do not drop read_only to let dev write here.
+      - type: bind
+        source: /mnt/argosy-media/main
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/argosy-media/ssd
+        target: /media-ssd
+        read_only: true
+        bind:
+          create_host_path: false
     devices:
       - /dev/dri
     group_add:

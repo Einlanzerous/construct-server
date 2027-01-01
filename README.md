@@ -22,7 +22,7 @@ The following services are currently active:
 -   **[Copyparty](https://github.com/9001/copyparty)**: Lightweight file server serving files from the 1TB NVMe drive (`/data`).
 
 ### 🎬 Media & Library
--   **[Argosy](https://github.com/Einlanzerous/argosy)**: Self-hosted media streaming — a single Go binary with the Vue SPA embedded, plus an ffmpeg/Intel-QSV runtime for hardware transcoding (`/dev/dri`). Libraries span the NVMe (`/data/media`) and the 2TB SSD (`/mnt/ssd_storage`), mounted read-only.
+-   **[Argosy](https://github.com/Einlanzerous/argosy)**: Self-hosted media streaming — a single Go binary with the Vue SPA embedded, plus an ffmpeg/Intel-QSV runtime for hardware transcoding (`/dev/dri`). Both libraries live on the 12 TB disk (`/mnt/argosy-media`), mounted read-only; downloads are staged on the SSDs. Disk setup and the missing-disk runbooks: [stack service notes](docs/stack-service-notes.md#argosy-media-disk).
 -   **[Lyceum](https://github.com/Einlanzerous/lyceum)**: Self-hosted ebook reader + sync. One Go binary serving the JSON API *and* the embedded Vue reader SPA same-origin; EPUB/cover blobs on a named volume, folder-ingest watching the books library. Native Android/Windows shells and the browser reader all hit `:4005`. Household accounts are on (`LYCEUM_AUTH=true`) with Cloudflare Access SSO.
 
 ### 🗄️ Database

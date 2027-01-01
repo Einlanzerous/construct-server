@@ -755,7 +755,10 @@ services:
       - ARGOSY_ARTWORK_DIR=/artwork
       - ARGOSY_SUBTITLE_DIR=/subtitles
       - ARGOSY_TRANSCODE_DIR=/transcode
-      - ARGOSY_SCAN_INTERVAL=${ARGOSY_SCAN_INTERVAL:-15m}
+      # A fixed value on purpose (SERV-537): an environment value must not override it, because
+      # the refill runbook in docs/stack-service-notes.md depends on being able to set 0 here.
+      # A cold sweep of both libraries took 50 s on the 12 TB disk (2026-12-31, 1,369 files).
+      - ARGOSY_SCAN_INTERVAL=15m
       - ARGOSY_ADMIN_USERNAME=${ARGOSY_ADMIN_USERNAME:-admin}
       - ARGOSY_ADMIN_PASSWORD=${ARGOSY_ADMIN_PASSWORD}
       # Service-level secret for POST /api/v1/admin/accounts (ARGY-132);
@@ -775,13 +778,28 @@ services:
       - argosy_artwork:/artwork
       - argosy_subtitles:/subtitles
       - argosy_transcode:/transcode
-      # Library 1 (NVMe): the original /data/media library. argosy is multi-library
-      # (libraries table, per-row root_path) — ARGOSY_MEDIA_DIR is vestigial/unused.
-      - ${ARGOSY_MEDIA_DIR_HOST:-/data/media}:/media:ro
-      # Library 2 (2TB SATA SSD at /mnt/ssd_storage): active-acquisition shows
-      # (24, Futurama S5-11, future grabs). Registered as a second `libraries` row
-      # with root_path=/media-ssd. Read-only — only the Servarr stack writes here.
-      - /mnt/ssd_storage/media:/media-ssd:ro
+      # Both libraries live on the 12 TB disk (SERV-537), one folder each. argosy is
+      # multi-library (libraries table, per-row root_path) — ARGOSY_MEDIA_DIR is
+      # vestigial/unused. Read-only: only the Servarr stack writes here.
+      #
+      # Do not rename the container paths or move a file between the two folders: argosy
+      # finds an item by library and relative path, so either loses its watch history.
+      # `create_host_path: false` makes argosy refuse to start when the disk is missing,
+      # instead of sweeping an empty folder that Docker created.
+      # Main Library
+      - type: bind
+        source: /mnt/argosy-media/main
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+      # SSD Library (the name is historical; root_path=/media-ssd)
+      - type: bind
+        source: /mnt/argosy-media/ssd
+        target: /media-ssd
+        read_only: true
+        bind:
+          create_host_path: false
     devices:
       - /dev/dri   # Intel QSV / VAAPI hardware transcoding
     group_add:
@@ -3458,9 +3476,9 @@ services:
       # DOCKER_API_BASE, which reads any '/'-leading value as a socket, and setting both
       # fails boot. Stale beyond 90 s, missing or malformed reads `unavailable`.
       - DOCKER_STATE_FILE=/var/lib/satlink-docker-state/docker-state.json
-      # SATL-61: the in-container paths of the binds below (both equal the image defaults,
-      # stated so the pairing with the mounts is visible).
-      - HOST_DISK_MOUNTS=/mnt/ssd_storage,/data,/
+      # SATL-61: the in-container paths of the binds below. HOST_DISK_MOUNTS is NOT the image
+      # default, which lacks /mnt/argosy-media: without this line that disk is not reported.
+      - HOST_DISK_MOUNTS=/mnt/argosy-media,/mnt/ssd_storage,/data,/
       - HOST_BACKUP_STATE_PATH=/var/lib/construct-backup/state.json
     expose:
       - "4018"
@@ -3483,6 +3501,12 @@ services:
           create_host_path: false
       # SATL-61 disks: lost+found, not the drive root (see the host-inputs note above). If
       # fsck ever removes it the next recreate fails loudly rather than reading the overlay.
+      - type: bind
+        source: /mnt/argosy-media/lost+found
+        target: /mnt/argosy-media
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: /mnt/ssd_storage/lost+found
         target: /mnt/ssd_storage
